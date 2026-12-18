@@ -277,3 +277,5 @@ The game also needs these credits in a shipped credits screen — the in-game
 credits UI is not built yet.
 
 - Textures: Poly Haven (CC0) — leafy_grass, rocky_trail, rock_face_03, snow_02, concrete_wall_003, corrugated_iron_02, gravelly_sand, asphalt_02, fine_grained_wood.
+
+- Textures: Poly Haven pine_bark (CC0) for tree trunks.

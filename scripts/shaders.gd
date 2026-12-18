@@ -187,9 +187,12 @@ uniform vec3 dry_color : source_color = vec3(0.33, 0.275, 0.15);
 varying float vh;
 varying float vphase;
 varying float vdry;
+varying float vvar;
 
 void vertex() {
 	vh = clamp(VERTEX.y / 0.44, 0.0, 1.0);
+	// Per-blade colour seed from the tuft mesh, so blades in one tuft differ.
+	vvar = COLOR.r;
 	vec3 origin = MODEL_MATRIX[3].xyz;
 	vphase = origin.x * 0.7 + origin.z * 0.9;
 	vdry = fract(sin(dot(origin.xz, vec2(12.9898, 78.233))) * 43758.5453);
@@ -200,7 +203,13 @@ void vertex() {
 void fragment() {
 	vec3 col = mix(root_color, tip_color, smoothstep(0.0, 0.85, vh));
 	col = mix(col, dry_color, smoothstep(0.78, 0.99, vdry) * 0.45);
+	// Blade-to-blade brightness/hue spread plus a few straw blades, and a dark
+	// base (self-shadow inside the tuft): the old tufts were one flat gradient.
+	col *= mix(0.78, 1.18, vvar);
+	col = mix(col, dry_color, step(0.90, vvar) * 0.55);
+	col *= mix(0.55, 1.0, smoothstep(0.0, 0.45, vh));
 	ALBEDO = col;
+	BACKLIGHT = col * 0.6;
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.05;
 }

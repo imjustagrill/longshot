@@ -430,6 +430,24 @@ func _setup_environment() -> void:
 	add_child(sun)
 
 
+func _bark_mat() -> StandardMaterial3D:
+	# Trunks were one flat brown (0.21/0.15/0.095) with no surface at all; the
+	# user asked for better trees. CC0 Poly Haven pine_bark (2k + normal map),
+	# local triplanar so the procedural cylinders need no UVs, ~0.6 m per tile.
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/textures/bark_albedo.jpg")
+	# v117 capture: 0.92 tint read as pale tan in sunlight; darkened to bark brown.
+	m.albedo_color = Color(0.55, 0.46, 0.38)
+	m.normal_enabled = true
+	m.normal_texture = load("res://assets/textures/bark_normal.jpg")
+	m.normal_scale = 1.4
+	m.uv1_triplanar = true
+	m.uv1_scale = Vector3(1.7, 1.0, 1.7)
+	m.roughness = 0.96
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	return m
+
+
 func _mat(color: Color, roughness: float = 0.92, metallic: float = 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
@@ -567,7 +585,7 @@ func _build_range() -> void:
 		_mat(Color(0.58, 0.50, 0.36), 0.98),
 		_mat(Color(0.43, 0.36, 0.25), 0.98),
 	]
-	var trunk_mat := _mat(Color(0.21, 0.15, 0.095), 0.98)
+	var trunk_mat := _bark_mat()
 	var leaf_sh := Shader.new()
 	leaf_sh.code = Shaders.LEAF_SHADER
 	var leaf_mats := []
@@ -842,17 +860,25 @@ func _leaf_card_texture(broad: bool) -> ImageTexture:
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 	if broad:
-		for k in 56:
-			var cx := rng.randf_range(9.0, 119.0)
-			var cy := rng.randf_range(9.0, 119.0)
-			var rx := rng.randf_range(7.5, 16.0)
-			var ry := rx * rng.randf_range(0.42, 0.64)
-			var g := rng.randf_range(0.28, 0.54)
-			_draw_ellipse(img, cx * k4, cy * k4, rx * k4, ry * k4, rng.randf() * PI, Color(g * 0.74, g, g * 0.50, 1.0))
+		# 130 smaller leaves (was 56 big blobs) with a dark rim and a pale
+		# midrib, so each card reads as individual leaves rather than a
+		# camouflage pattern of ovals.
+		for k in 130:
+			var cx := rng.randf_range(7.0, 121.0)
+			var cy := rng.randf_range(7.0, 121.0)
+			var rx := rng.randf_range(5.0, 10.5)
+			var ry := rx * rng.randf_range(0.38, 0.56)
+			var g := rng.randf_range(0.26, 0.56)
+			var rot := rng.randf() * PI
+			_draw_ellipse(img, cx * k4, cy * k4, (rx + 0.7) * k4, (ry + 0.6) * k4, rot, Color(g * 0.40, g * 0.55, g * 0.28, 1.0))
+			_draw_ellipse(img, cx * k4, cy * k4, rx * k4, ry * k4, rot, Color(g * 0.74, g, g * 0.50, 1.0))
+			_draw_ellipse(img, (cx + cos(rot) * rx * 0.25) * k4, (cy + sin(rot) * rx * 0.25) * k4, rx * 0.55 * k4, ry * 0.45 * k4, rot, Color(g * 0.86, g * 1.12, g * 0.58, 1.0))
+			_draw_ellipse(img, cx * k4, cy * k4, rx * 0.92 * k4, 0.35 * k4, rot, Color(g * 1.05, g * 1.25, g * 0.70, 1.0))
 	else:
 		# Fir spray: brown stem along +x, needles swept forward from it.
 		_draw_ellipse(img, 256.0, 256.0, 224.0, 9.6, 0.0, Color(0.24, 0.18, 0.11, 1.0))
-		for k in 150:
+		# 300 thinner needles (was 150 at 1.6 px) for a dense, fine fir spray.
+		for k in 300:
 			var t := rng.randf_range(0.03, 0.80)
 			var sx := 6.0 + t * 114.0
 			var sy := 64.0 + rng.randf_range(-1.5, 1.5)
@@ -860,7 +886,7 @@ func _leaf_card_texture(broad: bool) -> ImageTexture:
 			var a := side * rng.randf_range(0.60, 1.05) + rng.randf_range(-0.12, 0.12)
 			var ln := rng.randf_range(13.0, 21.0) * (1.0 - 0.35 * t)
 			var g := rng.randf_range(0.26, 0.47)
-			_draw_ellipse(img, (sx + cos(a) * ln * 0.5) * k4, (sy + sin(a) * ln * 0.5) * k4, ln * 0.5 * k4, 1.6 * k4, a, Color(g * 0.70, g, g * 0.48, 1.0))
+			_draw_ellipse(img, (sx + cos(a) * ln * 0.5) * k4, (sy + sin(a) * ln * 0.5) * k4, ln * 0.5 * k4, 1.15 * k4, a, Color(g * 0.70, g, g * 0.48, 1.0))
 	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_leaf_card_tex[key] = tex
@@ -915,6 +941,14 @@ func _card_quad(st: SurfaceTool, c: Vector3, n: Vector3, u_hint: Vector3, hw: fl
 func _leaf_card_mesh(kind: int, rng: RandomNumberGenerator) -> ArrayMesh:
 	# Cards sit ON the crown surface facing outward (not buried in the core), so
 	# they shingle over the solid blob and break its smooth silhouette.
+	# Denser crowns use a private RNG and then burn the old draw count (240
+	# conifer / 340 broadleaf) on the shared one, so tree placement and every
+	# selftest sightline stay exactly where they were.
+	var lr := RandomNumberGenerator.new()
+	lr.seed = rng.state
+	for _i in (240 if kind == 0 else 340):
+		rng.randf()
+	rng = lr
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	if kind == 0:
@@ -938,16 +972,34 @@ func _leaf_card_mesh(kind: int, rng: RandomNumberGenerator) -> ArrayMesh:
 				var h := hh * rng.randf_range(0.26, 0.38)
 				var bright := clampf(0.52 + 0.40 * float(ti) / 5.0 + rng.randf_range(-0.09, 0.09), 0.36, 1.0)
 				_card_quad(st, c, nrm, Vector3.UP, w, h, Color(bright, bright, bright, 1.0))
+			# Drooping branch sprays poking out past the cone (12 per tier, up
+			# to 35 % beyond its radius) give the fir a ragged, branchy outline
+			# instead of six smooth stacked cones.
+			for bj in 12:
+				var a3 := TAU * float(bj) / 12.0 + rng.randf_range(-0.22, 0.22) + float(ti) * 0.9
+				var fr := rng.randf_range(0.05, 0.45)
+				var d3 := Vector3(cos(a3), 0.0, sin(a3))
+				var out := rr * (1.0 - fr) * rng.randf_range(0.95, 1.35)
+				var c3 := d3 * out * 0.62 + Vector3(0.0, yb + hh * fr - out * 0.10, 0.0)
+				var n3 := (Vector3(0.0, 1.0, 0.0) + d3 * rng.randf_range(0.15, 0.45)).normalized()
+				var b3 := clampf(0.45 + 0.45 * float(ti) / 5.0 + rng.randf_range(-0.10, 0.10), 0.32, 1.0)
+				_card_quad(st, c3, n3, d3, out * 0.62, rng.randf_range(0.22, 0.34) * (1.0 + 0.3 * float(5 - ti) / 5.0), Color(b3, b3, b3, 1.0))
+		# Leader spray at the tip.
+		_card_quad(st, Vector3(0.0, 7.55, 0.0), Vector3(1.0, 0.0, 0.0), Vector3.UP, 0.18, 0.45, Color(1.0, 1.0, 1.0, 1.0))
+		_card_quad(st, Vector3(0.0, 7.55, 0.0), Vector3(0.0, 0.0, 1.0), Vector3.UP, 0.18, 0.45, Color(1.0, 1.0, 1.0, 1.0))
 	else:
 		# Broadleaf: 26 tilted leaf cards on a shell outside the clump spheres
 		# (clumps reach ~3.0 m from the trunk, so the shell sits at 2.6 m).
-		for j in 34:
+		# 80 cards (was 34) on a 0.8-1.12 shell so the crown has depth and a
+		# broken silhouette instead of a thin skin of quads.
+		for j in 80:
 			var a2 := rng.randf() * TAU
 			var up := rng.randf_range(-0.72, 0.86)
 			var dirv := Vector3(cos(a2), up, sin(a2)).normalized()
-			var c := Vector3(dirv.x * 2.45, 4.90 + dirv.y * 2.05, dirv.z * 2.20) + Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(-0.25, 0.25), rng.randf_range(-0.25, 0.25))
+			var sh := rng.randf_range(0.80, 1.12)
+			var c := Vector3(dirv.x * 2.45 * sh, 4.90 + dirv.y * 2.05 * sh, dirv.z * 2.20 * sh) + Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(-0.25, 0.25), rng.randf_range(-0.25, 0.25))
 			var nrm := (dirv + Vector3(rng.randf_range(-0.25, 0.25), rng.randf_range(0.05, 0.30), rng.randf_range(-0.25, 0.25))).normalized()
-			var sz := rng.randf_range(0.85, 1.25)
+			var sz := rng.randf_range(0.70, 1.15)
 			var bright := clampf(0.50 + 0.50 * clampf(dirv.y * 0.7 + 0.55, 0.0, 1.0) + rng.randf_range(-0.08, 0.08), 0.4, 1.0)
 			_card_quad(st, c, nrm, Vector3.UP, sz * 0.72, sz * 0.72, Color(bright, bright, bright, 1.0))
 	return st.commit()
@@ -1026,27 +1078,39 @@ func _add_rock(parent: Node, pos: Vector3, size: Vector3, mat: Material, yaw: fl
 
 
 func _make_tuft_mesh(rng: RandomNumberGenerator) -> ArrayMesh:
+	# 20 curved blades (was 14 straight 3-triangle spikes with flat UP normals,
+	# which lit every blade identically and read as green paper). Each blade
+	# has three segments bending outward, tapers to a point, carries a soft
+	# normal (half face, half up) and a per-blade colour seed in COLOR.r.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var up := Vector3.UP
-	for b in 14:
-		var ang := TAU * float(b) / 14.0 + rng.randf_range(-0.35, 0.35)
+	for b in 20:
+		var ang := TAU * float(b) / 20.0 + rng.randf_range(-0.35, 0.35)
 		var dir := Vector3(cos(ang), 0.0, sin(ang))
 		var side := Vector3(-sin(ang), 0.0, cos(ang))
-		var h := rng.randf_range(0.15, 0.30)
-		var lean := rng.randf_range(-0.14, 0.14)
-		var w0 := rng.randf_range(0.032, 0.058)
-		var base := dir * 0.045
-		var mid := Vector3(0.0, h * 0.55, 0.0) + dir * (0.045 + lean * 0.5)
-		var tip := Vector3(0.0, h, 0.0) + dir * (0.045 + lean)
-		var bl := base - side * w0 * 0.5
-		var br := base + side * w0 * 0.5
-		var ml := mid - side * w0 * 0.34
-		var mr := mid + side * w0 * 0.34
-		for tri in [[bl, br, mr], [bl, mr, ml], [ml, mr, tip]]:
-			for v in tri:
-				st.set_normal(up)
-				st.add_vertex(v)
+		var h := rng.randf_range(0.14, 0.34)
+		var bend := rng.randf_range(0.02, 0.16)
+		var w0 := rng.randf_range(0.022, 0.042)
+		var r0 := rng.randf_range(0.0, 0.07)
+		var seedc := Color(rng.randf(), 0.0, 0.0, 1.0)
+		var nrm := (dir * 0.5 + Vector3.UP).normalized()
+		var pts := []
+		for k in 4:
+			var t := float(k) / 3.0
+			var c := dir * (r0 + bend * t * t) + Vector3(0.0, h * t, 0.0)
+			var hw := w0 * 0.5 * (1.0 - t * 0.92)
+			pts.append([c - side * hw, c + side * hw])
+		for k in 3:
+			var a0: Vector3 = pts[k][0]
+			var b0: Vector3 = pts[k][1]
+			var a1: Vector3 = pts[k + 1][0]
+			var b1: Vector3 = pts[k + 1][1]
+			var tris := [[a0, b0, b1], [a0, b1, a1]] if k < 2 else [[a0, b0, (a1 + b1) * 0.5]]
+			for tri in tris:
+				for v in tri:
+					st.set_color(seedc)
+					st.set_normal(nrm)
+					st.add_vertex(v)
 	return st.commit()
 
 
@@ -1057,7 +1121,8 @@ func _build_grass_tufts(grass_mat: Material) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
-	var count := 10800
+	# 16,000 (was 10,800): the finer blades need more tufts to cover ground.
+	var count := 16000
 	mm.instance_count = count
 	var placed := 0
 	while placed < count:
@@ -1771,7 +1836,7 @@ func _base_mast(r: Node3D, pos: Vector3, height: float) -> void:
 func _build_mission_vegetation(r: Node3D) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 905321
-	var trunk_mat := _mat(Color(0.20, 0.145, 0.09), 0.98)
+	var trunk_mat := _bark_mat()
 	var leaf_sh := Shader.new()
 	leaf_sh.code = Shaders.LEAF_SHADER
 	var leaf_mats := []
@@ -1883,12 +1948,13 @@ func _build_mission_grass(r: Node3D) -> void:
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
-	var count := 11000
+	# 15,000 (was 11,000) to match the range's denser, finer tufts.
+	var count := 15000
 	mm.instance_count = count
 	for i in count:
 		var x := 0.0
 		var z := 0.0
-		if i < 8000:
+		if i < 11000:
 			# Rear flank corridor, 24 m wide around the trail (about 4.5 tufts
 			# per square metre); the trail itself stays thinned so the stakes
 			# line stays readable.
