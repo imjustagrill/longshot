@@ -163,6 +163,11 @@ var side_model_1911: Node3D
 var side_model_rev: Node3D
 var side_slide: Node3D
 var side_cyl: Node3D
+# Rest pose + travel of the GLB's named slide/cylinder parts: the 1911 GLB
+# slide sits at its own local offset, so reset returns it there, not origin.
+var side_slide_rest := Vector3.ZERO
+var side_slide_dir := Vector3.ZERO
+var side_cyl_rest := Vector3.ZERO
 var side_flash: Node3D
 var side_flash_light: OmniLight3D
 var reload_pending := false
@@ -2965,9 +2970,10 @@ func _spawn_player() -> void:
 
 
 # ---------------------------------------------------------------------------
-# Sidearms: a 1911 and a .357 revolver, built procedurally on the camera like
-# the rifle viewmodel and drawn with F. Both are short-range weapons: flat
-# trajectory, no scope, no zero, no bullet-follow camera.
+# Sidearms: a 1911 and a .357 revolver, drawn on F on the camera like the
+# rifle viewmodel. Both held models are the credited GLBs (see
+# _build_sidearms); short-range weapons: flat trajectory, no scope, no zero,
+# no bullet-follow camera.
 # ---------------------------------------------------------------------------
 
 func _side_reset() -> void:
@@ -2990,9 +2996,9 @@ func _side_reset() -> void:
 func _side_reanim_reset() -> void:
 	side_anim_t = 0.0
 	if side_slide != null:
-		side_slide.position = Vector3.ZERO
+		side_slide.position = side_slide_rest
 	if side_cyl != null:
-		side_cyl.rotation.z = 0.0
+		side_cyl.rotation = side_cyl_rest
 
 
 func _toggle_sidearm() -> void:
@@ -3094,25 +3100,30 @@ func _fire_sidearm() -> void:
 	_update_hud()
 
 
-func _side_hand(parent: Node, glove: Material, sleeve: Material, gy: float) -> void:
+func _side_hand(parent: Node, glove: Material, sleeve: Material, gy: float, gz: float = 0.0) -> void:
 	# Right hand wrapped round the grip: palm behind, fingers across the front
 	# strap, thumb along the frame, sleeve running back to the lower right.
-	_ball(parent, 0.044, Vector3(0.012, gy - 0.040, 0.052), glove, Vector3(0.82, 1.25, 0.98))
+	# gz shifts the hand to the GLB grip (the credited models sit ~3.5 cm
+	# further forward than the old procedural grips).
+	_ball(parent, 0.044, Vector3(0.012, gy - 0.040, 0.052 + gz), glove, Vector3(0.82, 1.25, 0.98))
 	for i in 4:
-		_ball(parent, 0.0125, Vector3(-0.004, gy - 0.005 - float(i) * 0.019, -0.002), glove, Vector3(1.0, 1.0, 1.45))
-	_ball(parent, 0.013, Vector3(0.020, gy - 0.004, 0.020), glove, Vector3(0.8, 0.9, 1.8))
-	_ball(parent, 0.011, Vector3(-0.023, gy + 0.024, 0.022), glove, Vector3(0.85, 0.9, 2.0))
-	_limb(parent, Vector3(0.020, gy - 0.060, 0.085), Vector3(0.075, gy - 0.155, 0.240), 0.038, 0.050, sleeve)
+		_ball(parent, 0.0125, Vector3(-0.004, gy - 0.005 - float(i) * 0.019, -0.002 + gz), glove, Vector3(1.0, 1.0, 1.45))
+	_ball(parent, 0.013, Vector3(0.020, gy - 0.004, 0.020 + gz), glove, Vector3(0.8, 0.9, 1.8))
+	_ball(parent, 0.011, Vector3(-0.023, gy + 0.024, 0.022 + gz), glove, Vector3(0.85, 0.9, 2.0))
+	_limb(parent, Vector3(0.020, gy - 0.060, 0.085 + gz), Vector3(0.075, gy - 0.155, 0.240 + gz), 0.038, 0.050, sleeve)
+
+
+# Path of a credited sidearm GLB by its Loadout id.
+func _side_model_path(id: String) -> String:
+	for sd in Loadout.SIDEARMS:
+		if str(sd.get("id", "")) == id:
+			return str(sd.get("model", ""))
+	return ""
 
 
 func _build_sidearms() -> void:
 	if cam == null or side_vm != null:
 		return
-	# Darker steel than the rifle: at 0.4 m the bright sky env turned the
-	# first pass into a pale grey slab (20:10 screenshot).
-	var steel := _mat(Color(0.050, 0.053, 0.058), 0.48, 0.45)
-	var dark := _mat(Color(0.026, 0.028, 0.031), 0.55, 0.35)
-	var wood := _mat(Color(0.145, 0.092, 0.055), 0.80, 0.0)
 	var glove := _mat(Color(0.078, 0.064, 0.050), 0.88, 0.0)
 	var sleeve := _mat(Color(0.105, 0.118, 0.098), 0.92, 0.0)
 	var flash_mat := StandardMaterial3D.new()
@@ -3127,53 +3138,43 @@ func _build_sidearms() -> void:
 	side_vm.visible = false
 	cam.add_child(side_vm)
 
-	# --- 1911 .45: slide group, frame, wood grips, hand ---------------------
+	# Held sidearms use the same credited GLBs as the loadout preview, fitted
+	# through GunSkin (measured AABB fit, yaw 180 puts the +Z muzzle down -Z,
+	# textures/shadow-off applied). Native lengths are 0.265 m (1911) and
+	# 0.247 m (revolver); 0.26 / 0.29 m fits put the muzzle on the existing
+	# side_muzzle and the grip inside the same hand, so no asset edit needed.
+	# --- 1911 .45: GLB with named "slide" node, hand -------------------------
 	side_model_1911 = Node3D.new()
 	side_model_1911.name = "Pistol1911"
 	side_vm.add_child(side_model_1911)
-	side_slide = Node3D.new()
-	side_slide.name = "Slide"
-	side_model_1911.add_child(side_slide)
-	_box(side_slide, Vector3(0.0305, 0.033, 0.215), Vector3(0.0, 0.030, -0.045), steel)
-	_box(side_slide, Vector3(0.008, 0.010, 0.030), Vector3(0.0, 0.050, 0.045), dark)
-	_box(side_slide, Vector3(0.004, 0.010, 0.014), Vector3(0.0, 0.050, -0.150), dark)
-	_cyl(side_slide, 0.0075, 0.030, Vector3(0.0, 0.030, -0.165), Vector3(90.0, 0.0, 0.0), dark)
-	_box(side_model_1911, Vector3(0.028, 0.026, 0.150), Vector3(0.0, 0.008, -0.020), dark)
-	_cyl(side_model_1911, 0.0105, 0.012, Vector3(0.0, 0.030, -0.156), Vector3(90.0, 0.0, 0.0), steel)
-	_box(side_model_1911, Vector3(0.032, 0.108, 0.050), Vector3(0.0, -0.050, 0.048), wood, Vector3(12.0, 0.0, 0.0))
-	_box(side_model_1911, Vector3(0.030, 0.070, 0.012), Vector3(0.0, -0.050, 0.072), dark, Vector3(12.0, 0.0, 0.0))
-	_box(side_model_1911, Vector3(0.013, 0.005, 0.050), Vector3(0.0, -0.024, -0.052), dark)
-	_box(side_model_1911, Vector3(0.013, 0.030, 0.006), Vector3(0.0, -0.010, -0.074), dark)
-	_box(side_model_1911, Vector3(0.006, 0.020, 0.008), Vector3(0.0, -0.006, -0.040), steel, Vector3(-18.0, 0.0, 0.0))
-	_box(side_model_1911, Vector3(0.008, 0.030, 0.012), Vector3(0.0, 0.040, 0.070), steel, Vector3(-24.0, 0.0, 0.0))
-	_side_hand(side_model_1911, glove, sleeve, -0.010)
+	var gs1911 := GunSkin.new()
+	gs1911.name = "GunSkin1911"
+	side_model_1911.add_child(gs1911)
+	gs1911.build(_side_model_path("1911"), 0.26, Vector3(0.0, -0.0245, -0.050))
+	_side_hand(side_model_1911, glove, sleeve, -0.010, -0.035)
+	var sl := gs1911.find_child("slide", true, false) as Node3D
+	if sl != null:
+		side_slide = sl
+		side_slide_rest = sl.position
+		# The GLB's slide is unrotated under the yaw-180 root: its local -Z is
+		# the rearward blowback direction; 0.030 m viewmodel travel / scale.
+		var sx: Node3D = gs1911.get_child(0) as Node3D
+		var sscale: float = sx.scale.z if sx != null else 1.0
+		side_slide_dir = Vector3(0.0, 0.0, -0.030 / maxf(sscale, 0.001))
 
-	# --- .357 revolver: frame, barrel + rib, rotating cylinder, hand --------
+	# --- .357 revolver: GLB with named "cylinder" node, hand -----------------
 	side_model_rev = Node3D.new()
 	side_model_rev.name = "Revolver"
 	side_vm.add_child(side_model_rev)
-	_box(side_model_rev, Vector3(0.026, 0.042, 0.095), Vector3(0.0, 0.014, -0.010), steel)
-	_box(side_model_rev, Vector3(0.030, 0.050, 0.028), Vector3(0.0, 0.020, 0.050), steel)
-	_cyl(side_model_rev, 0.0100, 0.175, Vector3(0.0, 0.028, -0.135), Vector3(90.0, 0.0, 0.0), steel)
-	_box(side_model_rev, Vector3(0.016, 0.009, 0.175), Vector3(0.0, 0.040, -0.135), dark)
-	_cyl(side_model_rev, 0.0045, 0.110, Vector3(0.0, 0.012, -0.115), Vector3(90.0, 0.0, 0.0), dark)
-	_box(side_model_rev, Vector3(0.022, 0.012, 0.016), Vector3(0.0, 0.045, 0.045), dark)
-	_box(side_model_rev, Vector3(0.004, 0.013, 0.016), Vector3(0.0, 0.049, -0.215), dark)
-	_box(side_model_rev, Vector3(0.008, 0.028, 0.012), Vector3(0.0, 0.046, 0.066), steel, Vector3(-20.0, 0.0, 0.0))
-	side_cyl = Node3D.new()
-	side_cyl.name = "Cylinder"
-	side_cyl.position = Vector3(0.0, 0.028, -0.035)
-	side_model_rev.add_child(side_cyl)
-	_cyl(side_cyl, 0.0255, 0.058, Vector3.ZERO, Vector3(90.0, 0.0, 0.0), steel)
-	for i in 6:
-		var ca: float = TAU * float(i) / 6.0
-		_cyl(side_cyl, 0.0045, 0.060, Vector3(cos(ca) * 0.017, sin(ca) * 0.017, 0.0), Vector3(90.0, 0.0, 0.0), dark)
-	_box(side_model_rev, Vector3(0.031, 0.110, 0.050), Vector3(0.0, -0.048, 0.060), wood, Vector3(17.0, 0.0, 0.0))
-	_box(side_model_rev, Vector3(0.029, 0.072, 0.012), Vector3(0.0, -0.046, 0.084), dark, Vector3(17.0, 0.0, 0.0))
-	_box(side_model_rev, Vector3(0.013, 0.005, 0.050), Vector3(0.0, -0.026, -0.040), dark)
-	_box(side_model_rev, Vector3(0.013, 0.030, 0.006), Vector3(0.0, -0.012, -0.062), dark)
-	_box(side_model_rev, Vector3(0.006, 0.020, 0.008), Vector3(0.0, -0.008, -0.028), steel, Vector3(-18.0, 0.0, 0.0))
-	_side_hand(side_model_rev, glove, sleeve, -0.012)
+	var gsrev := GunSkin.new()
+	gsrev.name = "GunSkinRevolver"
+	side_model_rev.add_child(gsrev)
+	gsrev.build(_side_model_path("revolver"), 0.29, Vector3(0.0, -0.026, -0.079))
+	_side_hand(side_model_rev, glove, sleeve, -0.012, -0.038)
+	var cy := gsrev.find_child("cylinder", true, false) as Node3D
+	if cy != null:
+		side_cyl = cy
+		side_cyl_rest = cy.rotation
 
 	# One shared flash burst + light, moved to each weapon's muzzle.
 	side_flash = Node3D.new()
@@ -3344,9 +3345,9 @@ func _loadout_apply(sync_from_menu: bool) -> void:
 		side_model_1911.visible = str(side_def["id"]) == "1911"
 		side_model_rev.visible = str(side_def["id"]) != "1911"
 		if side_slide != null:
-			side_slide.position = Vector3.ZERO
+			side_slide.position = side_slide_rest
 		if side_cyl != null:
-			side_cyl.rotation.z = 0.0
+			side_cyl.rotation = side_cyl_rest
 	gun_def = Loadout.gun(gun_index)
 	ammo_def = Loadout.ammo(ammo_index)
 	gun_mag = int(gun_def["mag"])
@@ -4529,9 +4530,9 @@ func _vm_update(delta: float) -> void:
 		side_vm.rotation = sr
 		var sback: float = 1.0 - clampf(side_anim_t / maxf(side_kick_time, 0.05), 0.0, 1.0)
 		if side_slide != null:
-			side_slide.position = Vector3(0.0, 0.0, 0.030 * sin(sback * PI))
+			side_slide.position = side_slide_rest + side_slide_dir * sin(sback * PI)
 		if side_cyl != null:
-			side_cyl.rotation.z = sback * TAU / 6.0
+			side_cyl.rotation = Vector3(side_cyl_rest.x, side_cyl_rest.y, side_cyl_rest.z + sback * TAU / 6.0)
 		if side_flash != null:
 			var fk2: float = clampf(_flash_t / 0.06, 0.0, 1.0)
 			side_flash.visible = fk2 > 0.0 and side_out
