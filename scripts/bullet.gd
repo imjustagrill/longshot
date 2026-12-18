@@ -390,6 +390,7 @@ func _advance(dt: float) -> void:
 			"position": hp,
 			"normal": hit["normal"],
 			"velocity": new_vel.length(),
+			"velocity_vec": new_vel,
 			"time": flight_time,
 			"drop": straight.y - hp.y,
 			"drift": hp.x - straight.x,

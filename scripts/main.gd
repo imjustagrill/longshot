@@ -13,6 +13,8 @@ const MenuScript := preload("res://scripts/menu.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
 const Shaders := preload("res://scripts/shaders.gd")
 const Fx := preload("res://scripts/fx.gd")
+const Fragments := preload("res://scripts/fragments.gd")
+const Lookahead := preload("res://scripts/predict.gd")
 const Selftest := preload("res://scripts/selftest.gd")
 const Loadout := preload("res://scripts/loadout.gd")
 const GunSkin := preload("res://scripts/gun_skin.gd")
@@ -56,6 +58,7 @@ var hand_r_root: Node3D
 var flash_root: Node3D
 var flash_light: OmniLight3D
 var casings: Array = []
+var fragments: Array = []
 var _recoil_age := -1.0
 var _flash_t := 0.0
 var _eject_done := true
@@ -102,6 +105,10 @@ var reload_pending := false
 var sway_t := 0.0
 var aiming := false
 var bullet_cam := true
+# Hit-only slow-motion: the chase camera (and its 0.3x time scale) is only
+# armed when the shot is predicted to strike a plate or a soldier.
+var hit_cam := true
+var _impact_tick := 0
 # Mouse look multiplier from the Settings panel (0.5x/0.75x/1x/1.5x). BASE_SENS
 # itself is frozen; this starts at 1.0 so the selftest baseline is unchanged.
 var sens_scale := 1.0
@@ -2347,6 +2354,7 @@ func _apply_menu_settings() -> void:
 		return
 	Wind.scale = menu.wind_scale()
 	bullet_cam = bool(menu.values["bullet_cam"])
+	hit_cam = bool(menu.values.get("hit_cam", true))
 	sens_scale = menu.sens_scale()
 
 
@@ -2900,6 +2908,9 @@ func _process(delta: float) -> void:
 	if hud != null and hud.reticle != null and hud.reticle.hit_t > 0.0 and hud.reticle.visible:
 		hud.reticle.hit_t = maxf(0.0, hud.reticle.hit_t - delta)
 	Fx.update_impacts(self, delta)
+	Fragments.update(self, delta)
+	if not test_mode:
+		_update_impact_marker()
 	_update_casings(delta)
 	if not test_mode:
 		# Browsers consume Esc for pointer lock and may not send it as a key
@@ -3199,6 +3210,40 @@ func _update_rangefinder() -> void:
 		hud.range_label.text = ""
 
 
+## Projected point of impact for the next shot, drawn as the small marker on
+## the scope and as the hip-fire reticle. Re-run every other frame: a scoped
+## aim swing needs 30 Hz to feel attached to the rifle, and the look-ahead
+## walks up to 460 ray-cast steps for a subsonic round.
+func _update_impact_marker() -> void:
+	if hud == null or hud.reticle == null or cam == null:
+		return
+	var r = hud.reticle
+	_impact_tick += 1
+	if active_bullet != null or (bullet_cam_node != null and bullet_cam_node.current) or (_impact_tick % 2) != 0:
+		if active_bullet != null or (bullet_cam_node != null and bullet_cam_node.current):
+			if r.marker_on:
+				r.marker_on = false
+				r.queue_redraw()
+		return
+	var fwd := -cam.global_transform.basis.z
+	var up := cam.global_transform.basis.y
+	var ang := _zero_angle(zero_range)
+	var dir := (fwd * cos(ang) + up * sin(ang)).normalized()
+	var origin := cam.global_position + fwd * 0.05
+	var la: Dictionary = Lookahead.impact(get_world_3d().direct_space_state, origin, dir, gun_speed, wind, gun_drag, float(ammo_def["life"]))
+	var pt: Vector3 = la["pos"]
+	var screen_pt: Vector2 = cam.unproject_position(pt)
+	var vp: Vector2 = r.size
+	if vp.x < 2.0:
+		vp = get_viewport().get_visible_rect().size
+	var on_screen: bool = screen_pt.x > -20.0 and screen_pt.y > -20.0 and screen_pt.x < vp.x + 20.0 and screen_pt.y < vp.y + 20.0
+	r.marker_on = true
+	r.marker_hit = bool(la["target"])
+	r.marker_pos = Vector2(clampf(screen_pt.x, 26.0, vp.x - 26.0), clampf(screen_pt.y, 26.0, vp.y - 26.0))
+	r.marker_clamped = not on_screen
+	r.queue_redraw()
+
+
 func _zero_angle(range_m: float) -> float:
 	if not zero_cache.has(range_m):
 		zero_cache[range_m] = Ballistics.zero_angle(gun_speed, range_m, Vector3.ZERO, gun_drag)
@@ -3257,6 +3302,13 @@ func fire() -> void:
 	if not test_mode and not aiming and viewmodel != null:
 		var mz: Vector3 = viewmodel.global_transform * gun_muzzle
 		Fx.muzzle_smoke(self, mz, fwd, up, cam.global_transform.basis.x)
+	# Look ahead with the same flight model before the round leaves: decides
+	# whether hit-only slow-motion should arm. test_mode has no physics space
+	# to query and never runs the camera anyway.
+	var will_hit: bool = false
+	if not test_mode:
+		var la: Dictionary = Lookahead.impact(get_world_3d().direct_space_state, origin, dir, gun_speed, wind, gun_drag, float(ammo_def["life"]))
+		will_hit = bool(la["target"])
 	var b := BulletScript.new()
 	add_child(b)
 	# Snapshot the wind clock at firing; test_mode keeps the fixed-wind path.
@@ -3276,7 +3328,7 @@ func fire() -> void:
 				b.watchers.append({"enemy": en, "r": NEAR_PASS_R, "hit": false})
 	projectiles.append(b)
 	active_bullet = b
-	if bullet_cam:
+	if bullet_cam and (not hit_cam or will_hit):
 		Engine.time_scale = SLOWMO_SCALE
 		bullet_cam_hold_until = 0
 		# Delay the cut so the first-person flash and kick are visible; the
@@ -3577,6 +3629,9 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 		elif col != null and col.has_meta("surface"):
 			surf = str(col.get_meta("surface"))
 		var ip: AudioStreamPlayer = sfx_impact_steel
+		# Physics-based fragmentation: the round's mass and kinetic energy drive
+		# how many shards, how big and how fast they fly (see fragments.gd).
+		Fragments.spawn(self, pos, result["normal"], result.get("velocity_vec", Vector3.ZERO), float(gun_def.get("mass_g", 9.7)) * 0.001, surf, float(ammo_def.get("frag", 1.0)))
 		if surf == "dirt":
 			ip = sfx_impact_dirt
 		elif surf == "wood":

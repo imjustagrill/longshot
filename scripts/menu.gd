@@ -28,7 +28,7 @@ signal restart_pressed
 signal main_menu_pressed
 signal setting_changed(key: String, value)
 
-var values := {"wind": 2, "bullet_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false}
+var values := {"wind": 2, "bullet_cam": true, "hit_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false}
 var _screen := "main"
 var _return_to := "main"
 var _root: Control
@@ -45,6 +45,7 @@ var _retry_btn: Button
 var _retry_mode := "course"
 var _wind_btn: Button
 var _cam_btn: Button
+var _hit_btn: Button
 var _fs_btn: Button
 var _vol_btn: Button
 var _sens_btn: Button
@@ -74,6 +75,7 @@ func _load() -> void:
 		return
 	values["wind"] = clampi(int(cfg.get_value("game", "wind", 2)), 0, WIND_LABELS.size() - 1)
 	values["bullet_cam"] = bool(cfg.get_value("game", "bullet_cam", true))
+	values["hit_cam"] = bool(cfg.get_value("game", "hit_cam", true))
 	values["fullscreen"] = bool(cfg.get_value("game", "fullscreen", false))
 	values["volume"] = clampi(int(cfg.get_value("game", "volume", 0)), 0, VOL_LABELS.size() - 1)
 	values["sens"] = clampi(int(cfg.get_value("game", "sens", SENS_DEFAULT)), 0, SENS_SCALES.size() - 1)
@@ -86,6 +88,7 @@ func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("game", "wind", int(values["wind"]))
 	cfg.set_value("game", "bullet_cam", bool(values["bullet_cam"]))
+	cfg.set_value("game", "hit_cam", bool(values["hit_cam"]))
 	cfg.set_value("game", "fullscreen", bool(values["fullscreen"]))
 	cfg.set_value("game", "volume", int(values["volume"]))
 	cfg.set_value("game", "sens", int(values["sens"]))
@@ -375,11 +378,11 @@ func _build_pause(p: Control) -> void:
 
 
 func _build_settings(p: Control) -> void:
-	# Card grew from 486 to 552 tall (top moved up 118 -> 84) to hold five
-	# setting rows without the hint or BACK button overflowing the panel.
+	# Card grew to 612 tall (top moved up to 84) for six setting rows plus the
+	# hint and BACK button; at 552 the sixth row overlapped the hint text.
 	var card := Panel.new()
 	card.position = Vector2(410, 84)
-	card.size = Vector2(460, 552)
+	card.size = Vector2(460, 612)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", _flat_style(Color(0.028, 0.042, 0.052, 0.96), Color(0.72, 0.65, 0.46, 0.55)))
 	p.add_child(card)
@@ -395,13 +398,16 @@ func _build_settings(p: Control) -> void:
 	box.size = Vector2(364, 0)
 	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
-	# Five 46 px rows with 8 px gaps: 132 + 5*46 + 4*8 = 394.
+	# Six 46 px rows with 8 px gaps: 132 + 6*46 + 5*8 = 448.
 	_wind_btn = _button("", false)
 	_wind_btn.pressed.connect(_cycle_wind)
 	box.add_child(_wind_btn)
 	_cam_btn = _button("", false)
 	_cam_btn.pressed.connect(_toggle_cam)
 	box.add_child(_cam_btn)
+	_hit_btn = _button("", false)
+	_hit_btn.pressed.connect(_toggle_hit_cam)
+	box.add_child(_hit_btn)
 	_fs_btn = _button("", false)
 	_fs_btn.pressed.connect(_toggle_fullscreen)
 	box.add_child(_fs_btn)
@@ -411,12 +417,12 @@ func _build_settings(p: Control) -> void:
 	_sens_btn = _button("", false)
 	_sens_btn.pressed.connect(_cycle_sens)
 	box.add_child(_sens_btn)
-	var hint := _label(card, Vector2(48, 406), "Wind scales the same model the flags, the HUD and the\nround use. Every option saves to longshot.cfg and\napplies at once; fullscreen is desktop-only (the\nbrowser owns its window).", 13, Color(0.70, 0.76, 0.76))
+	var hint := _label(card, Vector2(48, 458), "Wind scales the same model the flags, the HUD and the\nround use. Every option saves to longshot.cfg and\napplies at once; fullscreen is desktop-only (the\nbrowser owns its window).", 13, Color(0.70, 0.76, 0.76))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.size = Vector2(364, 76)
 	var back := _button("BACK", true)
 	back.pressed.connect(func(): _show_screen(_return_to))
-	back.position = Vector2(48, 492)
+	back.position = Vector2(48, 544)
 	back.size = Vector2(364, 44)
 	card.add_child(back)
 	_refresh_setting_labels()
@@ -592,6 +598,13 @@ func _toggle_cam() -> void:
 	setting_changed.emit("bullet_cam", values["bullet_cam"])
 
 
+func _toggle_hit_cam() -> void:
+	values["hit_cam"] = not bool(values["hit_cam"])
+	_save()
+	_refresh_setting_labels()
+	setting_changed.emit("hit_cam", values["hit_cam"])
+
+
 func _toggle_fullscreen() -> void:
 	if not fullscreen_allowed():
 		return
@@ -622,6 +635,8 @@ func _refresh_setting_labels() -> void:
 		_wind_btn.text = "WIND    ·    %s" % _wind_arrow()
 	if _cam_btn != null:
 		_cam_btn.text = "BULLET FOLLOW    ·    %s" % ("ON" if bool(values["bullet_cam"]) else "OFF")
+	if _hit_btn != null:
+		_hit_btn.text = "SLOW-MO ONLY ON HITS    ·    %s" % ("ON" if bool(values["hit_cam"]) else "OFF")
 	if _fs_btn != null:
 		if fullscreen_allowed():
 			_fs_btn.text = "FULLSCREEN    ·    %s" % ("ON" if bool(values["fullscreen"]) else "OFF")

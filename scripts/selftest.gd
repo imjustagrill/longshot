@@ -460,5 +460,24 @@ func run() -> void:
 	if absf(float(rt_sub["y"])) > 0.10:
 		fails += 1
 		print("SELFTEST FAIL: subsonic zero solver does not hit 800 m")
+	# Physics-based fragmentation: shard masses must add up to the fraction of
+	# bullet mass the surface gives up, directions stay in the outward
+	# hemisphere, and a faster/heavier round makes more shards.
+	var F = host.Fragments
+	var frng := RandomNumberGenerator.new()
+	frng.seed = 7
+	var fb: Array = F.burst(Vector3(0, 0, -1), Vector3(0, 0, -700), 0.0097, "steel", 1.0, frng)
+	var fsum := 0.0
+	var outward := true
+	for fp in fb:
+		fsum += float(fp["mass"])
+		if Vector3(fp["dir"]).dot(Vector3(0, 0, -1)) <= 0.0:
+			outward = false
+	frng.seed = 7
+	var fb50: Array = F.burst(Vector3(0, 0, -1), Vector3(0, 0, -850), 0.042, "steel", 1.0, frng)
+	print("selftest fragments: steel 9.7 g %d shards, mass %.4f g (of %.4f g) | .50 %d shards" % [fb.size(), fsum * 1000.0, 0.0097 * 0.55 * 1000.0, fb50.size()])
+	if fb.size() < 5 or absf(fsum - 0.0097 * 0.55) > 0.00001 or not outward or fb50.size() <= fb.size():
+		fails += 1
+		print("SELFTEST FAIL: fragmentation model wrong")
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	host.get_tree().quit(0 if fails == 0 else 1)

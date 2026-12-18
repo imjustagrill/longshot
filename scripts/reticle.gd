@@ -12,6 +12,29 @@ var px_per_mil := 6.65
 # colour per zone; decays in main._process. Drawn in both scope and hip view.
 var hit_t := 0.0
 var hit_col := Color(1.0, 0.86, 0.45, 1.0)
+# Impact marker: the predicted point of impact in this control's pixels.
+# The same icon is the scoped aim marker and the hip-fire reticle; main.gd
+# fills these every other frame from the look-ahead in predict.gd.
+var marker_on := false
+var marker_pos := Vector2.ZERO
+var marker_hit := false
+var marker_clamped := false
+
+
+## Small ring + four ticks used both as the scope impact marker and as the
+## hip-fire reticle. Amber when the shot will strike a target, pale when it
+## will land on the backstop or the ground.
+func _draw_marker(p: Vector2, alpha: float = 1.0) -> void:
+	var dark := Color(0.0, 0.0, 0.0, 0.62 * alpha)
+	var col: Color = Color(1.0, 0.80, 0.36, 0.96 * alpha) if marker_hit else Color(0.96, 0.97, 0.95, 0.90 * alpha)
+	draw_arc(p, 6.2, 0.0, TAU, 24, dark, 4.2, true)
+	draw_arc(p, 6.2, 0.0, TAU, 24, col, 1.8, true)
+	for sv in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
+		var s2: Vector2 = sv
+		draw_line(p + s2 * 9.0, p + s2 * 13.5, dark, 4.0, true)
+		draw_line(p + s2 * 9.0, p + s2 * 13.5, col, 1.8, true)
+	draw_circle(p, 2.2, dark)
+	draw_circle(p, 1.2, col)
 
 
 func _ready() -> void:
@@ -37,18 +60,13 @@ func _draw() -> void:
 				draw_line(c + p0, c + p1, under, 4.0)
 				draw_line(c + p0, c + p1, hc, 2.6)
 	if not scoped:
-		# Dark under-stroke then white: the old 55% white crosshair vanished
-		# against bright sky and was barely visible on grass.
-		var dark := Color(0.0, 0.0, 0.0, 0.55)
-		var pale := Color(1.0, 1.0, 1.0, 0.92)
-		for sv in [Vector2(-9, 0), Vector2(9, 0), Vector2(0, -9), Vector2(0, 9)]:
-			var s: Vector2 = sv
-			var a: Vector2 = c + Vector2(signf(s.x) * 4.0, signf(s.y) * 4.0)
-			var b: Vector2 = c + s
-			draw_line(a, b, dark, 3.0)
-			draw_line(a, b, pale, 1.0)
-		draw_circle(c, 2.4, dark)
-		draw_circle(c, 1.5, Color(1.0, 0.95, 0.8, 0.95))
+		# Hip fire now uses the impact marker itself as the reticle: it sits
+		# where the round will actually land (gravity drop and wind drift
+		# included) instead of a fixed cross in the middle of the screen.
+		if marker_on:
+			_draw_marker(marker_pos, 0.55 if marker_clamped else 1.0)
+		else:
+			_draw_marker(c)
 		return
 	var r := size.y * 0.45
 	# Duplex posts: thick outside, thin inside, open centre.
@@ -99,3 +117,7 @@ func _draw() -> void:
 	# Centre dot, faint red so the eye finds it without a glowing reticle.
 	draw_circle(c, 2.6, ink)
 	draw_circle(c, 1.6, Color(0.85, 0.12, 0.10, 0.95))
+	# Impact marker: only inside the clear scope circle, so it never floats
+	# out over the black mask.
+	if marker_on and not marker_clamped and marker_pos.distance_to(c) < r * 0.94:
+		_draw_marker(marker_pos)
