@@ -3,6 +3,8 @@
 First-person 3D sniper range in **Godot 4.8**. Every shot is a simulated
 projectile, not a hitscan.
 
+New contributors: see [docs/DEVELOPER.md](docs/DEVELOPER.md) for the file map, frozen invariants, and the build/verify/deploy recipe.
+
 ## Play (web build)
 
 Open the exported build from the dashboard server:
