@@ -3,10 +3,19 @@
 First-person 3D sniper range in **Godot 4.8**. Every shot is a simulated
 projectile, not a hitscan.
 
+## Screenshots
+
+![Longshot Range — free practice range](docs/screenshots/range.png)
+![Kestrel Valley — sniper mission perch](docs/screenshots/valley.png)
+![Wind and ballistics HUD](docs/screenshots/hud.png)
+
+More captures in [docs/screenshots/](docs/screenshots/).
+
 New contributors: see [docs/DEVELOPER.md](docs/DEVELOPER.md) for the file map, frozen invariants, and the build/verify/deploy recipe.
 
 ## Table of Contents
 
+- [Screenshots](#screenshots)
 - [Play (web build)](#play-web-build)
 - [Controls](#controls)
 - [Ballistics model](#ballistics-model)
