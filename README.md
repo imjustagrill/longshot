@@ -383,7 +383,7 @@ impact velocity`
 
     project.godot
     main.tscn
-    export_presets.cfg        Web export preset (no threads)
+    export_presets.cfg        Web (no threads) + Windows Desktop (x86_64) export presets
     assets/audio/             shot/impact WAVs + real bolt/reload clipshot / bolt / impact WAVs
     scripts/main.gd           world, player, range, input, firing, slow-mo, reset, self-test
     scripts/ballistics.gd     drag/gravity model + zero solver
@@ -459,6 +459,35 @@ bright, centre near-clear) and dissolves toward the trailing base.
       --export-release "Web" ../build/longshot/index.html
 
 Copy `../build/longshot/*` into the dashboard's `longshot/` folder to serve it.
+
+## Windows Desktop export (issue #1, 2026-12-18)
+
+`export_presets.cfg` now carries a `Windows Desktop` preset (`preset.1`) next to
+the Web preset (`preset.0`, unchanged). It targets `Windows Desktop`,
+`binary_format/architecture="x86_64"`, embeds the `.pck`
+(`binary_format/embed_pck=true`, single `.exe` for Steam), exports all
+resources except `build/*`, writes to `../build/longshot/longshot.exe`, and keeps
+the project's `gl_compatibility` renderer.
+
+    Godot_v4.8-stable_linux.x86_64 --headless --path /opt/data/godot/longshot \
+      --export-release "Windows Desktop" ../build/longshot/longshot.exe
+
+**Template status:** Godot 4.8 Windows export templates are NOT installed in
+this container. `~/.local/share/godot/export_templates/4.8.stable/` contains
+only the `web_*` zips (`version.txt` = `4.8.stable`); `windows_debug_x86_64.exe`
+and `windows_release_x86_64.exe` are absent, so the preset loads and validates
+but the export stops with "No export template found at the expected path".
+Installing the 4.8.stable Windows templates (or pointing the preset's
+`custom_template/debug|release` at them) is all that is needed to build.
+
+**Unverified until a template and a Windows desktop run it:** shader
+compilation on the native compatibility renderer outside WebGL, mouse capture
+and Esc handling on desktop (the Web path relies on pointer-lock loss), the
+audio mix (no listening pass), frame rate on the RTX 4070 Ti target machine, and
+confirmation that `JavaScriptBridge` / `OS.has_feature("web")` harness code is
+inert in the desktop build (it is gated on `OS.has_feature("web")` and is
+expected to be skipped). The Web preset still exports cleanly and the headless
+`--selftest` still passes after this change.
 
 ### Visuals (third pass)
 - Lighting: sun lowered to 32 degrees and warmed, ambient slightly reduced, so
