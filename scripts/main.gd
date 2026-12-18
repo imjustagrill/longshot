@@ -20,6 +20,7 @@ const Selftest := preload("res://scripts/selftest.gd")
 const Loadout := preload("res://scripts/loadout.gd")
 const GunSkin := preload("res://scripts/gun_skin.gd")
 const Props := preload("res://scripts/props.gd")
+const SettingsScript := preload("res://scripts/settings.gd")
 
 
 # Long-range lanes (2026-12-18): six more boards out to 2200 m. A .308 in
@@ -366,6 +367,11 @@ var base_root: Node3D
 var _range_ground_body: StaticBody3D
 var _base_solids: Array = []
 var _env: Environment
+# Persistent player settings (scripts/settings.gd, issue #9): look sensitivity,
+# hip FOV, quality preset and keybinds. Defaults keep today's behaviour.
+var settings
+var hip_fov := HIP_FOV
+var _sun: DirectionalLight3D
 var _mission_map_on := false
 var _radar_spinner: Node3D
 var _rotor_spinner: Node3D
@@ -402,7 +408,14 @@ func _ready() -> void:
 			test_mode = true
 	Engine.time_scale = 1.0
 	_setup_input()
+	# Load persisted look/quality/keybinds before the first mission. Test mode
+	# keeps defaults so the selftest baseline stays frozen.
+	settings = SettingsScript.new()
+	if not test_mode:
+		settings.load_settings()
+	settings.apply_keys()
 	_setup_environment()
+	_apply_settings()
 	_build_range()
 	_build_mission_map()
 	_spawn_targets()
@@ -441,6 +454,23 @@ func _setup_input() -> void:
 	_add_key("move_right", KEY_D)
 	_add_key("reload", KEY_R)
 	_add_key("bullet_cam", KEY_B)
+	# Rebindable action set read by _unhandled_input (scripts/settings.gd).
+	# Defaults are exactly the old hardcoded bindings: LMB + Space fire, RMB
+	# scope, wheel zeros, Esc pauses.
+	_add_mouse("fire", MOUSE_BUTTON_LEFT)
+	_add_key("fire", KEY_SPACE)
+	_add_mouse("scope", MOUSE_BUTTON_RIGHT)
+	_add_mouse("zero_up", MOUSE_BUTTON_WHEEL_UP)
+	_add_mouse("zero_down", MOUSE_BUTTON_WHEEL_DOWN)
+	_add_key("pause", KEY_ESCAPE)
+
+
+func _add_mouse(action: String, button: int) -> void:
+	if not InputMap.has_action(action):
+		InputMap.add_action(action)
+	var ev := InputEventMouseButton.new()
+	ev.button_index = button
+	InputMap.action_add_event(action, ev)
 
 
 func _add_key(action: String, keycode: int) -> void:
@@ -527,6 +557,8 @@ func _setup_environment() -> void:
 	sun.directional_shadow_split_3 = 0.50
 	sun.directional_shadow_blend_splits = true
 	add_child(sun)
+	# Kept for the quality preset (scripts/settings.gd apply_quality).
+	_sun = sun
 
 
 func _bark_mat() -> StandardMaterial3D:
@@ -2764,7 +2796,7 @@ func _spawn_player() -> void:
 
 	cam = Camera3D.new()
 	cam.position = Vector3(0.0, 1.66, 0.0)
-	cam.fov = HIP_FOV
+	cam.fov = hip_fov
 	cam.near = 0.05
 	cam.far = 5000.0
 	cam.current = true
@@ -3219,6 +3251,9 @@ func _setup_menu() -> void:
 	menu.main_menu_pressed.connect(_on_menu_to_main)
 	menu.setting_changed.connect(_on_menu_setting_changed)
 	hud.menu_button.pressed.connect(open_pause)
+	# The menu owns the live settings object; take it over so both sides read
+	# and write the same instance.
+	settings = menu.settings
 	_apply_menu_settings()
 	_open_main_menu()
 
@@ -3232,7 +3267,24 @@ func _apply_menu_settings() -> void:
 	Wind.scale = menu.wind_scale()
 	bullet_cam = bool(menu.values["bullet_cam"])
 	hit_cam = bool(menu.values.get("hit_cam", true))
-	sens_scale = menu.sens_scale()
+	# Sensitivity, FOV, quality and keybinds now come from scripts/settings.gd.
+	_apply_settings()
+
+
+func _apply_settings() -> void:
+	# scripts/settings.gd (issue #9) owns the persisted look/quality/keybind
+	# values. Apply them to the live camera, environment, sun, viewport and
+	# InputMap so a Settings-screen change takes effect at once and the boot
+	# values are live before the first mission.
+	if settings == null:
+		return
+	sens_scale = float(settings.sens)
+	hip_fov = float(settings.fov)
+	if cam != null:
+		cam.fov = hip_fov
+	if _env != null:
+		settings.apply_quality(_env, _sun, get_viewport())
+	settings.apply_keys()
 
 
 func _on_menu_setting_changed(key: String, _value) -> void:
@@ -3903,7 +3955,7 @@ func _process(delta: float) -> void:
 			ammo = gun_mag
 			last_report = "RELOADED  |  %d rounds" % gun_mag
 			# If the player is still holding RMB, bring the optic back up.
-			if not test_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			if not test_mode and Input.is_action_pressed("scope"):
 				aiming = true
 			_update_hud()
 	# Sidearm: one timer covers both the shot-to-shot hammer and the reload.
@@ -3965,7 +4017,7 @@ func _process(delta: float) -> void:
 		if look != Vector2.ZERO and player != null:
 			# Scale keyboard look with FOV the way mouse sensitivity is scaled,
 			# so aiming through the 2-5 degree scope is not a twitch reflex.
-			var ks := 1.1 * (cam.fov / HIP_FOV)
+			var ks := 1.1 * (cam.fov / hip_fov)
 			yaw += look.x * ks * delta
 			pitch = clamp(pitch + look.y * ks * delta, -1.35, 1.35)
 		# Scope sway: about 1.1 mrad of slow breathing wobble (22 cm at
@@ -3984,7 +4036,7 @@ func _process(delta: float) -> void:
 			cam.rotation.z = _camera_recoil_roll()
 		# Sidearm: no glass. RMB only tucks the pistol to the middle of the
 		# screen and tightens the view to SIDE_AIM_FOV for iron sights.
-		var want := HIP_FOV
+		var want := hip_fov
 		if aiming:
 			want = SIDE_AIM_FOV if side_out else _scope_fov()
 		cam.fov = lerp(cam.fov, want, 1.0 - exp(-delta * 18.0))
@@ -4077,34 +4129,48 @@ func _unhandled_input(event: InputEvent) -> void:
 	if test_mode:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sens := BASE_SENS * sens_scale * (cam.fov / HIP_FOV)
+		var sens := BASE_SENS * sens_scale * (cam.fov / hip_fov)
 		yaw -= event.relative.x * sens
 		pitch -= event.relative.y * sens
 		pitch = clamp(pitch, -1.35, 1.35)
 		# Do not write the rotations here: _process re-applies them with sway,
 		# and writing the bare yaw/pitch erased sway on any frame with mouse input.
-	elif event is InputEventMouseButton:
-		if event.button_index == MOUSE_BUTTON_LEFT and event.pressed:
-			if Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
-				Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
-			else:
-				fire()
-		elif event.button_index == MOUSE_BUTTON_RIGHT:
-			aiming = event.pressed
-		elif event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			adjust_zero(1)
-		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			adjust_zero(-1)
-	elif event is InputEventKey and event.pressed and not event.echo:
-		if event.physical_keycode == KEY_ESCAPE:
-			# Esc is also the browser's pointer-lock exit; if the browser eats
-			# the key, losing capture in _process opens the same pause card.
-			open_pause()
-		elif event.physical_keycode == KEY_B:
-			toggle_bullet_cam()
-		elif event.physical_keycode == KEY_R:
-			reload()
-		elif event.physical_keycode == KEY_F:
+		return
+	# First click on an uncaptured window grabs the pointer; it must never fire,
+	# even when "fire" is bound to left mouse (same as the old behaviour).
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT and event.pressed and Input.mouse_mode != Input.MOUSE_MODE_CAPTURED:
+		Input.set_mouse_mode(Input.MOUSE_MODE_CAPTURED)
+		return
+	# Main actions read the InputMap so a keybind change in the Settings screen
+	# (scripts/settings.gd) takes effect immediately.
+	if event.is_action_pressed("fire"):
+		fire()
+		return
+	if event.is_action_pressed("scope"):
+		aiming = true
+		return
+	if event.is_action_released("scope"):
+		aiming = false
+		return
+	if event.is_action_pressed("zero_up"):
+		adjust_zero(1)
+		return
+	if event.is_action_pressed("zero_down"):
+		adjust_zero(-1)
+		return
+	if event.is_action_pressed("pause"):
+		# Esc is also the browser's pointer-lock exit; if the browser eats
+		# the key, losing capture in _process opens the same pause card.
+		open_pause()
+		return
+	if event.is_action_pressed("bullet_cam"):
+		toggle_bullet_cam()
+		return
+	if event.is_action_pressed("reload"):
+		reload()
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		if event.physical_keycode == KEY_F:
 			_toggle_sidearm()
 		elif event.physical_keycode == KEY_T:
 			if mission_active:
@@ -4116,8 +4182,6 @@ func _unhandled_input(event: InputEvent) -> void:
 			_select_scope(scope_index - 1)
 		elif event.physical_keycode == KEY_E:
 			_select_scope(scope_index + 1)
-		elif event.physical_keycode == KEY_SPACE:
-			fire()
 		elif event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_5:
 			# 1-5 pick the rifle in place; C cycles the ammunition, X toggles
 			# the suppressor. The menu records the choice so it persists.

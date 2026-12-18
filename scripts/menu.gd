@@ -7,6 +7,8 @@ extends CanvasLayer
 
 const SETTINGS_PATH := "user://longshot.cfg"
 const LoadoutScript := preload("res://scripts/loadout.gd")
+# Persistent look/FOV/quality/keybind model (issue #9), saved to user://settings.cfg.
+const SettingsScript := preload("res://scripts/settings.gd")
 const WIND_LABELS := ["CALM", "LIGHT", "STANDARD", "GUSTY"]
 const WIND_SCALES := [0.0, 0.55, 1.0, 1.65]
 # Master-bus volume steps (index 0 = bus 0) with the 0 % step mapped to a
@@ -14,8 +16,8 @@ const WIND_SCALES := [0.0, 0.55, 1.0, 1.65]
 const VOL_LABELS := ["100 %", "60 %", "30 %", "0 %"]
 const VOL_PERCENT := [100, 60, 30, 0]
 const VOLUME_MUTE_DB := -80.0
-# Mouse look multipliers; main.gd multiplies BASE_SENS by the chosen scale.
-const SENS_LABELS := ["0.5x", "0.75x", "1x", "1.5x"]
+# Mouse look multipliers kept for the legacy sens_scale() accessor / selftest;
+# the live sensitivity is the slider in scripts/settings.gd (default 1.0).
 const SENS_SCALES := [0.5, 0.75, 1.0, 1.5]
 const SENS_DEFAULT := 2
 
@@ -29,6 +31,16 @@ signal main_menu_pressed
 signal setting_changed(key: String, value)
 
 var values := {"wind": 2, "bullet_cam": true, "hit_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false, "scope": 1, "sidearm": 0}
+# Persistent user settings (scripts/settings.gd). main.gd takes this instance
+# over so the menu and the game always read the same values.
+var settings = SettingsScript.new()
+var _sens_slider: HSlider
+var _sens_val: Label
+var _fov_slider: HSlider
+var _fov_val: Label
+var _quality_btns: Array = []
+var _key_btns := {}
+var _binding_action := ""
 var _screen := "main"
 var _return_to := "main"
 var _root: Control
@@ -48,7 +60,6 @@ var _cam_btn: Button
 var _hit_btn: Button
 var _fs_btn: Button
 var _vol_btn: Button
-var _sens_btn: Button
 var _pause_title: Label
 var _loadout_info: Label
 var _loadout_root: Control
@@ -88,11 +99,37 @@ func _ready() -> void:
 	# exactly when the pause panel has to accept clicks.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_load()
+	# Persisted look/FOV/quality/keybinds (issue #9) load before the UI is
+	# built; main.gd re-applies them to the live range on boot.
+	settings.load_settings()
+	settings.apply_keys()
 	# Re-apply persisted system settings before the menu is ever shown.
 	apply_audio()
 	apply_fullscreen()
 	_build()
 	visible = false
+
+
+# Keybind capture (issue #9): while a binding button is armed, the next key or
+# mouse button rebinds that InputMap action via scripts/settings.gd. Esc cancels.
+func _input(event: InputEvent) -> void:
+	if _binding_action == "" or not visible:
+		return
+	if event is InputEventKey and event.pressed and not event.echo:
+		get_viewport().set_input_as_handled()
+		var action := _binding_action
+		_binding_action = ""
+		if event.physical_keycode != KEY_ESCAPE:
+			settings.rebind(action, SettingsScript.token_from_event(event))
+			setting_changed.emit("keybind", action)
+		_refresh_settings_panel()
+	elif event is InputEventMouseButton and event.pressed:
+		get_viewport().set_input_as_handled()
+		var action := _binding_action
+		_binding_action = ""
+		settings.rebind(action, SettingsScript.token_from_event(event))
+		_refresh_settings_panel()
+		setting_changed.emit("keybind", action)
 
 
 func _load() -> void:
@@ -404,54 +441,180 @@ func _build_pause(p: Control) -> void:
 
 
 func _build_settings(p: Control) -> void:
-	# Card grew to 612 tall (top moved up to 84) for six setting rows plus the
-	# hint and BACK button; at 552 the sixth row overlapped the hint text.
-	var card := Panel.new()
-	card.position = Vector2(410, 84)
-	card.size = Vector2(460, 612)
-	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_theme_stylebox_override("panel", _flat_style(Color(0.028, 0.042, 0.052, 0.96), Color(0.72, 0.65, 0.46, 0.55)))
-	p.add_child(card)
-	_label(card, Vector2(46, 34), "SETTINGS", 40, Color(0.97, 0.94, 0.84))
+	# Two-card layout (issue #9): GAME keeps the original wind / camera /
+	# volume toggles; VIEW & CONTROLS adds sliders, quality preset and the
+	# keybind editor from scripts/settings.gd.
+	var shade := ColorRect.new()
+	shade.color = Color(0.012, 0.018, 0.024, 0.88)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(shade)
+	_label(p, Vector2(60, 26), "SETTINGS", 44, Color(0.97, 0.94, 0.84))
 	var rule := ColorRect.new()
 	rule.color = Color(0.92, 0.72, 0.38, 0.85)
-	rule.position = Vector2(48, 100)
-	rule.size = Vector2(180, 2)
+	rule.position = Vector2(62, 94)
+	rule.size = Vector2(220, 2)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	card.add_child(rule)
+	p.add_child(rule)
+	_label(p, Vector2(300, 48), "Look, quality and keybinds save to settings.cfg  ·  changes apply at once", 14, Color(0.70, 0.76, 0.76))
+
+	var card := _card(p, Vector2(60, 112), Vector2(520, 568))
+	_label(card, Vector2(24, 18), "GAME", 18, Color(0.95, 0.88, 0.68))
 	var box := VBoxContainer.new()
-	box.position = Vector2(48, 132)
-	box.size = Vector2(364, 0)
+	box.position = Vector2(24, 54)
+	box.size = Vector2(472, 0)
 	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
-	# Six 46 px rows with 8 px gaps: 132 + 6*46 + 5*8 = 448.
-	_wind_btn = _button("", false)
+	# Five 46 px rows with 8 px gaps: 54 + 5*46 + 4*8 = 316, hint below at 334.
+	_wind_btn = _button("", false, 472.0)
 	_wind_btn.pressed.connect(_cycle_wind)
 	box.add_child(_wind_btn)
-	_cam_btn = _button("", false)
+	_cam_btn = _button("", false, 472.0)
 	_cam_btn.pressed.connect(_toggle_cam)
 	box.add_child(_cam_btn)
-	_hit_btn = _button("", false)
+	_hit_btn = _button("", false, 472.0)
 	_hit_btn.pressed.connect(_toggle_hit_cam)
 	box.add_child(_hit_btn)
-	_fs_btn = _button("", false)
+	_fs_btn = _button("", false, 472.0)
 	_fs_btn.pressed.connect(_toggle_fullscreen)
 	box.add_child(_fs_btn)
-	_vol_btn = _button("", false)
+	_vol_btn = _button("", false, 472.0)
 	_vol_btn.pressed.connect(_cycle_volume)
 	box.add_child(_vol_btn)
-	_sens_btn = _button("", false)
-	_sens_btn.pressed.connect(_cycle_sens)
-	box.add_child(_sens_btn)
-	var hint := _label(card, Vector2(48, 458), "Wind scales the same model the flags, the HUD and the\nround use. Every option saves to longshot.cfg and\napplies at once; fullscreen is desktop-only (the\nbrowser owns its window).", 13, Color(0.70, 0.76, 0.76))
+	var hint := _label(card, Vector2(24, 334), "Wind scales the same model the flags, the HUD and the\nround use. Game options save to longshot.cfg; look,\nquality and keys save to settings.cfg. Fullscreen is\ndesktop-only (the browser owns its window).", 13, Color(0.70, 0.76, 0.76))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.size = Vector2(364, 76)
-	var back := _button("BACK", true)
+	hint.size = Vector2(472, 90)
+	var back := _button("BACK", true, 472.0, 44.0)
 	back.pressed.connect(func(): _show_screen(_return_to))
-	back.position = Vector2(48, 544)
-	back.size = Vector2(364, 44)
+	back.position = Vector2(24, 506)
 	card.add_child(back)
+
+	var card2 := _card(p, Vector2(600, 112), Vector2(620, 568))
+	_label(card2, Vector2(24, 18), "VIEW & CONTROLS", 18, Color(0.95, 0.88, 0.68))
+	_label(card2, Vector2(24, 58), "MOUSE SENSITIVITY", 15, Color(0.82, 0.86, 0.85))
+	_sens_slider = _slider(card2, Vector2(250, 56), SettingsScript.SENS_MIN, SettingsScript.SENS_MAX, SettingsScript.SENS_STEP)
+	_sens_slider.value_changed.connect(_on_sens_slider)
+	_sens_val = _label(card2, Vector2(500, 58), "", 15, Color(0.96, 0.86, 0.58))
+	_sens_val.size = Vector2(96, 22)
+	_sens_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	_label(card2, Vector2(24, 96), "FIELD OF VIEW", 15, Color(0.82, 0.86, 0.85))
+	_fov_slider = _slider(card2, Vector2(250, 94), SettingsScript.FOV_MIN, SettingsScript.FOV_MAX, SettingsScript.FOV_STEP)
+	_fov_slider.value_changed.connect(_on_fov_slider)
+	_fov_val = _label(card2, Vector2(500, 96), "", 15, Color(0.96, 0.86, 0.58))
+	_fov_val.size = Vector2(96, 22)
+	_fov_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+
+	_label(card2, Vector2(24, 132), "QUALITY PRESET", 15, Color(0.82, 0.86, 0.85))
+	_quality_btns.clear()
+	for i in SettingsScript.QUALITY_LABELS.size():
+		var qb := _button(SettingsScript.QUALITY_LABELS[i], false, 88.0, 36.0)
+		qb.position = Vector2(250 + i * 94, 126)
+		qb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		qb.add_theme_font_size_override("font_size", 13)
+		qb.pressed.connect(_pick_quality.bind(i))
+		card2.add_child(qb)
+		_quality_btns.append(qb)
+
+	_label(card2, Vector2(24, 190), "KEYBINDS", 18, Color(0.95, 0.88, 0.68))
+	_label(card2, Vector2(24, 216), "Click a binding, then press a key or mouse button  ·  Esc cancels", 12, Color(0.70, 0.76, 0.76))
+	_key_btns.clear()
+	# Seven 34 px rows from 244: last button ends at 478, clear of RESET at 506.
+	for i in SettingsScript.ACTIONS.size():
+		var action: String = SettingsScript.ACTIONS[i]
+		var y := 244.0 + i * 34.0
+		_label(card2, Vector2(24, y + 4), SettingsScript.ACTION_LABELS[action], 14, Color(0.82, 0.86, 0.85))
+		var kb := _button("", false, 330.0, 30.0)
+		kb.position = Vector2(250, y)
+		kb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		kb.add_theme_font_size_override("font_size", 13)
+		kb.pressed.connect(_begin_rebind.bind(action))
+		card2.add_child(kb)
+		_key_btns[action] = kb
+
+	var reset := _button("RESET DEFAULTS", false, 472.0, 44.0)
+	reset.position = Vector2(24, 506)
+	reset.pressed.connect(_reset_user_settings)
+	card2.add_child(reset)
 	_refresh_setting_labels()
+
+
+func _slider(parent: Node, pos: Vector2, min_v: float, max_v: float, step_v: float) -> HSlider:
+	var s := HSlider.new()
+	s.position = pos
+	s.size = Vector2(240, 24)
+	s.min_value = min_v
+	s.max_value = max_v
+	s.step = step_v
+	s.focus_mode = Control.FOCUS_NONE
+	s.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	parent.add_child(s)
+	return s
+
+
+func _on_sens_slider(v: float) -> void:
+	if settings == null:
+		return
+	settings.sens = clampf(v, SettingsScript.SENS_MIN, SettingsScript.SENS_MAX)
+	settings.save_settings()
+	_refresh_settings_panel()
+	setting_changed.emit("sens", settings.sens)
+
+
+func _on_fov_slider(v: float) -> void:
+	if settings == null:
+		return
+	settings.fov = clampf(v, SettingsScript.FOV_MIN, SettingsScript.FOV_MAX)
+	settings.save_settings()
+	_refresh_settings_panel()
+	setting_changed.emit("fov", settings.fov)
+
+
+func _pick_quality(i: int) -> void:
+	if settings == null:
+		return
+	settings.quality = clampi(i, 0, SettingsScript.QUALITY_LABELS.size() - 1)
+	settings.save_settings()
+	_refresh_settings_panel()
+	setting_changed.emit("quality", settings.quality)
+
+
+func _begin_rebind(action: String) -> void:
+	# Arm the binding button; _input() picks up the next key or mouse button.
+	_binding_action = action
+	_refresh_settings_panel()
+
+
+func _reset_user_settings() -> void:
+	if settings == null:
+		return
+	_binding_action = ""
+	settings.reset_defaults()
+	settings.save_settings()
+	settings.apply_keys()
+	_refresh_settings_panel()
+	setting_changed.emit("reset", null)
+
+
+func _refresh_settings_panel() -> void:
+	if settings == null:
+		return
+	if _sens_slider != null:
+		_sens_slider.set_value_no_signal(settings.sens)
+		_sens_val.text = "%.2fx" % settings.sens
+	if _fov_slider != null:
+		_fov_slider.set_value_no_signal(settings.fov)
+		_fov_val.text = "%d°" % int(round(settings.fov))
+	for i in _quality_btns.size():
+		_set_selected(_quality_btns[i], i == settings.quality)
+	for action in _key_btns:
+		var b: Button = _key_btns[action]
+		if action == _binding_action:
+			b.text = "PRESS A KEY..."
+			_set_selected(b, true)
+		else:
+			b.text = settings.binding_label(action)
+			_set_selected(b, false)
 
 
 func _build_controls(p: Control) -> void:
@@ -562,6 +725,11 @@ func _open_sub(which: String, from: String) -> void:
 
 
 func _show_screen(which: String) -> void:
+	# Leaving SETTINGS (or switching screens) abandons any armed keybind capture
+	# so a later click cannot silently rebind an action.
+	if which != "settings" and _binding_action != "":
+		_binding_action = ""
+		_refresh_settings_panel()
 	_screen = which
 	_main_root.visible = which == "main"
 	_pause_root.visible = which == "pause"
@@ -994,13 +1162,6 @@ func _cycle_volume() -> void:
 	setting_changed.emit("volume", values["volume"])
 
 
-func _cycle_sens() -> void:
-	values["sens"] = (int(values["sens"]) + 1) % SENS_SCALES.size()
-	_save()
-	_refresh_setting_labels()
-	setting_changed.emit("sens", values["sens"])
-
-
 func _refresh_setting_labels() -> void:
 	if _wind_btn != null:
 		_wind_btn.text = "WIND    ·    %s" % _wind_arrow()
@@ -1015,8 +1176,8 @@ func _refresh_setting_labels() -> void:
 			_fs_btn.text = "FULLSCREEN    ·    BROWSER DEFAULT"
 	if _vol_btn != null:
 		_vol_btn.text = "MASTER VOLUME    ·    %s" % VOL_LABELS[clampi(int(values["volume"]), 0, VOL_LABELS.size() - 1)]
-	if _sens_btn != null:
-		_sens_btn.text = "MOUSE SENSITIVITY    ·    %s" % SENS_LABELS[clampi(int(values["sens"]), 0, SENS_SCALES.size() - 1)]
+	# Sensitivity moved to the slider on the right-hand card (scripts/settings.gd).
+	_refresh_settings_panel()
 
 
 func _wind_arrow() -> String:
