@@ -23,6 +23,13 @@ func run() -> void:
 		print("zero %.0f m: pitch %.6f rad  y@range %.4f m  tof %.3f s" % [zr, ang, r["y"], r["t"]])
 		if abs(float(r["y"])) > 0.02:
 			fails += 1
+	# Extreme-range zero: solver + flight model must put a .308 on the line of
+	# sight at 2000 m (the old 12 s flight cap and 0.30 rad ceiling could not).
+	var ang2000 := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, 2000.0)
+	var r2000 := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang2000, Vector3.ZERO, 2000.0, 0.0005)
+	print("zero 2000 m: pitch %.6f rad  y@range %.4f m  tof %.2f s  vel %.0f m/s" % [ang2000, r2000["y"], r2000["t"], r2000["vel"]])
+	if absf(float(r2000["y"])) > 0.05 or float(r2000["t"]) < 7.0:
+		fails += 1
 
 	var ang300 := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, 300.0)
 	var r600 := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang300, Vector3.ZERO, 600.0, 0.0005)

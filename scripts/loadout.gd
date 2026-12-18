@@ -39,9 +39,21 @@ const GUNS := [
 ]
 
 const AMMOS := [
-	{"id": "match", "name": "MATCH", "vel": 1.0, "drag": 1.0, "power": 1, "speed": 0.0, "life": 4.0, "dry": false, "frag": 1.0},
-	{"id": "subsonic", "name": "SUBSONIC", "vel": 1.0, "drag": 1.8, "power": 1, "speed": 320.0, "life": 9.0, "dry": true, "frag": 0.8},
-	{"id": "hp", "name": "HOLLOW POINT", "vel": 0.92, "drag": 1.5, "power": 2, "speed": 0.0, "life": 5.0, "dry": false, "frag": 1.45},
+	# life is seconds of flight before the round is retired. A .308 reaches
+	# 2200 m in 11.8 s (a .30 in ~22 s), so the old 4-5 s cap deleted rounds
+	# a third of the way to the new far targets.
+	{"id": "match", "name": "MATCH", "vel": 1.0, "drag": 1.0, "power": 1, "speed": 0.0, "life": 24.0, "dry": false, "frag": 1.0},
+	{"id": "subsonic", "name": "SUBSONIC", "vel": 1.0, "drag": 1.8, "power": 1, "speed": 320.0, "life": 24.0, "dry": true, "frag": 0.8},
+	{"id": "hp", "name": "HOLLOW POINT", "vel": 0.92, "drag": 1.5, "power": 2, "speed": 0.0, "life": 24.0, "dry": false, "frag": 1.45},
+]
+
+# Scopes: fixed magnification picked in the loadout or cycled with Q/E.
+# The main scene turns mag into FOV as 2*atan(tan(hip/2)/mag), so 16x on a
+# 62 deg hip view is a 4.3 deg field.
+const SCOPES := [
+	{"id": "8x", "name": "8x", "mag": 8.0, "note": "Wide field, fastest pick-up"},
+	{"id": "12x", "name": "12x", "mag": 12.0, "note": "Balanced to 1500 m"},
+	{"id": "16x", "name": "16x", "mag": 16.0, "note": "Tightest hold past 2 km"},
 ]
 
 const SUPP_NAME := "SUPPRESSOR"
@@ -53,6 +65,10 @@ static func gun(idx: int) -> Dictionary:
 
 static func ammo(idx: int) -> Dictionary:
 	return AMMOS[posmod(idx, AMMOS.size())]
+
+
+static func scope(idx: int) -> Dictionary:
+	return SCOPES[posmod(idx, SCOPES.size())]
 
 
 ## Muzzle velocity for a gun + ammo pair. SUBSONIC overrides every gun to a

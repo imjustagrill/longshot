@@ -728,3 +728,12 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 - Peeks 2.4-3.8 s (was 1.25 s), 1-2 shots; relocate between two sandbag emplacements; awareness decays (search then back to patrol).
 - Articulated soldier: knees bend for crouch/walk, rifle carry->aim, head scans, helmet or boonie, packs/radio, 4 uniform tints, varied death falls.
 - Probe: headshot at 380 m -> others suspicious (heads up), 0 in combat, calm again ~30 s.
+
+## Long range 2200 m + 8x/12x/16x scopes (2026-12-18)
+- User: "shoot 2000m+" and "more scopes with like 8x, 12x, and 16x zoom".
+- Targets: `TARGET_DISTS` 100-800 m -> 100-2200 m (added 1000, 1200, 1500, 1800, 2000, 2200; alternating sides, ply/popper/armor/concrete mix). Far ridges moved 1080/1600 -> 2600/3300 m so the old near ridge no longer walls off the lane; trees out to 2150 m; range fog 0.00024 -> 0.00011.
+- Targets past 800 m are scaled up to 2x (`grow = dist/1000`), colliders + berm included, so they read at 16x.
+- Ballistics: flight cap 12 s -> 45 s; zero solver ceiling 0.30 -> 0.70 rad (40 deg) with a bracket-safe Illinois solver (~6 sims instead of 40 bisections); with drag the farthest launch is ~30 deg, so a shot near max range (the .30 at 2000 m) brackets by scanning up in 3.4 deg notches and lands on the flat 16.5 deg trajectory instead of a 38 deg lob; zero wheel range 800 -> 2400 m, and a zero past a round's reach (subsonic ~1.0 km, .30 ~2.1 km) reports OUT OF REACH FOR THIS ROUND. .308 MATCH: 2000 m in ~9 s at ~100 m/s (still 45 J). Ammo life 4-5 s -> 24 s (was deleting rounds a third of the way out).
+- Preview: `predict.impact` scales its ray step (<=500) and integrator sub-step (<=6000 micro-steps) with the flight budget so the aiming marker stays cheap at 24 s.
+- Scopes: `Loadout.SCOPES` 8x / 12x / 16x; FOV = 2*atan(tan(hip/2)/mag) (8.6 / 5.7 / 4.3 deg; the old wide/tight pair was ~11x/16x at 6.2/4.2 deg). Q/E cycle, loadout screen has a SCOPE picker, saved as `game/scope` (default 12x). Scope changes do not refill the magazine.
+- Selftest: +1 assertion (zero at 2000 m: |y| < 5 cm, tof >= 7 s).

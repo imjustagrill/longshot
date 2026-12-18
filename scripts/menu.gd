@@ -28,7 +28,7 @@ signal restart_pressed
 signal main_menu_pressed
 signal setting_changed(key: String, value)
 
-var values := {"wind": 2, "bullet_cam": true, "hit_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false}
+var values := {"wind": 2, "bullet_cam": true, "hit_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false, "scope": 1}
 var _screen := "main"
 var _return_to := "main"
 var _root: Control
@@ -56,6 +56,8 @@ var _lo_return := "main"
 var _lo_gun_btns: Array = []
 var _lo_ammo_btns: Array = []
 var _lo_supp_btn: Button
+var _lo_scope_btns: Array = []
+var _lo_scope_desc: Label
 var _lo_name: Label
 var _lo_note: Label
 var _lo_ammo_desc: Label
@@ -98,6 +100,7 @@ func _load() -> void:
 	values["gun"] = posmod(int(cfg.get_value("game", "gun", 0)), LoadoutScript.GUNS.size())
 	values["ammo"] = posmod(int(cfg.get_value("game", "ammo", 0)), LoadoutScript.AMMOS.size())
 	values["supp"] = bool(cfg.get_value("game", "supp", false))
+	values["scope"] = posmod(int(cfg.get_value("game", "scope", 1)), LoadoutScript.SCOPES.size())
 
 
 func _save() -> void:
@@ -111,15 +114,17 @@ func _save() -> void:
 	cfg.set_value("game", "gun", int(values["gun"]))
 	cfg.set_value("game", "ammo", int(values["ammo"]))
 	cfg.set_value("game", "supp", bool(values["supp"]))
+	cfg.set_value("game", "scope", int(values["scope"]))
 	cfg.save(SETTINGS_PATH)
 
 
 ## Called by main.gd when 1-5 / C / X change the loadout in-game so the menu
 ## reflects it on the next pause and it survives a reload.
-func set_loadout(g: int, a: int, sup: bool) -> void:
+func set_loadout(g: int, a: int, sup: bool, sc: int = 1) -> void:
 	values["gun"] = g
 	values["ammo"] = a
 	values["supp"] = sup
+	values["scope"] = posmod(sc, LoadoutScript.SCOPES.size())
 	_save()
 	_refresh_loadout_labels()
 
@@ -263,10 +268,10 @@ func _build_main(p: Control) -> void:
 	rule.size = Vector2(300, 2)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(rule)
-	_label(p, Vector2(66, 190), "BOLT-ACTION SNIPER SIMULATION  //  100–800 m", 15, Color(0.88, 0.80, 0.60))
+	_label(p, Vector2(66, 190), "BOLT-ACTION SNIPER SIMULATION  //  100–2200 m", 15, Color(0.88, 0.80, 0.60))
 	# Body and button box moved up to make room for the fifth boot button
 	# (SNIPER MISSION): 356 + 5*46 + 4*8 = 618, clear of the footer at y=640.
-	var body := _label(p, Vector2(66, 232), "An 800 m rifle range with a real projectile in flight.\nRead the wind, dial elevation for range, then send one\nround and follow it all the way to the plate.", 16, Color(0.80, 0.85, 0.84))
+	var body := _label(p, Vector2(66, 232), "A 2,200 m rifle range with a real projectile in flight.\nRead the wind, dial elevation for range, then send one\nround and follow it all the way to the plate.", 16, Color(0.80, 0.85, 0.84))
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.size = Vector2(430, 110)
 
@@ -457,8 +462,8 @@ func _build_controls(p: Control) -> void:
 		["Mouse / Arrows", "Look (arrows work without pointer lock)"],
 		["Right mouse", "Raise the scope (hold)"],
 		["Left mouse / Space", "Fire (bolt cycles itself)"],
-		["Q / E", "Scope zoom  wide 6.2° / tight 4.2°"],
-		["Mouse wheel", "Zero elevation 100–800 m in 100 m steps"],
+		["Q / E", "Step the scope 8x / 12x / 16x"],
+		["Mouse wheel", "Zero elevation 100–2400 m in 100 m steps"],
 		["R", "Full reload (2 s)"],
 		["1 – 5", "Pick rifle"],
 		["C / X", "Cycle ammo / suppressor"],
@@ -588,8 +593,9 @@ func _refresh_loadout_labels() -> void:
 	var supp := bool(values["supp"])
 	if _main_lo_name != null:
 		_main_lo_name.text = str(g["name"])
-		_loadout_info.text = "%s ammo  ·  suppressor %s  ·  %d m/s  ·  %d rounds\n%s" % [
-			str(a["name"]).capitalize(), "on" if supp else "off", int(round(spd)), int(g["mag"]), str(g["note"]),
+		_loadout_info.text = "%s ammo  ·  %s scope  ·  suppressor %s  ·  %d m/s  ·  %d rounds\n%s" % [
+			str(a["name"]).capitalize(), str(LoadoutScript.scope(int(values["scope"]))["name"]),
+			"on" if supp else "off", int(round(spd)), int(g["mag"]), str(g["note"]),
 		]
 	if _lo_name == null:
 		return
@@ -600,7 +606,11 @@ func _refresh_loadout_labels() -> void:
 	for i in _lo_ammo_btns.size():
 		_set_selected(_lo_ammo_btns[i], i == ai)
 	_set_selected(_lo_supp_btn, supp)
-	_lo_supp_btn.text = "SUPPRESSOR   ·   %s" % ("FITTED" if supp else "NONE")
+	_lo_supp_btn.text = "SUPPRESSOR · %s" % ("FITTED" if supp else "NONE")
+	var zi := posmod(int(values["scope"]), LoadoutScript.SCOPES.size())
+	for i in _lo_scope_btns.size():
+		_set_selected(_lo_scope_btns[i], i == zi)
+	_lo_scope_desc.text = str(LoadoutScript.scope(zi).get("note", ""))
 	_lo_name.text = str(g["name"])
 	_lo_note.text = str(g["note"])
 	_lo_ammo_desc.text = str(AMMO_DESC.get(str(a["id"]), ""))
@@ -658,6 +668,13 @@ func _pick_ammo(i: int) -> void:
 	setting_changed.emit("ammo", values["ammo"])
 
 
+func _pick_scope(i: int) -> void:
+	values["scope"] = posmod(i, LoadoutScript.SCOPES.size())
+	_save()
+	_refresh_loadout_labels()
+	setting_changed.emit("scope", values["scope"])
+
+
 func _card(p: Control, pos: Vector2, sz: Vector2) -> Panel:
 	var c := Panel.new()
 	c.position = pos
@@ -681,7 +698,7 @@ func _build_loadout(p: Control) -> void:
 	rule.size = Vector2(220, 2)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(rule)
-	_label(p, Vector2(300, 52), "Pick a rifle, ammunition and suppressor  ·  1–5 / C / X also work in the field", 14, Color(0.70, 0.76, 0.76))
+	_label(p, Vector2(300, 52), "Pick a rifle, ammunition, scope and suppressor  ·  1–5 / C / X / Q–E also work in the field", 14, Color(0.70, 0.76, 0.76))
 
 	# Rifle list.
 	_label(p, Vector2(62, 112), "RIFLE", 15, Color(0.88, 0.80, 0.60))
@@ -778,13 +795,28 @@ func _build_loadout(p: Control) -> void:
 	_lo_ammo_desc = _label(am, Vector2(24, 94), "", 14, Color(0.80, 0.85, 0.84))
 	_lo_ammo_desc.size = Vector2(366, 44)
 	_lo_ammo_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	_label(am, Vector2(24, 152), "MUZZLE", 15, Color(0.88, 0.80, 0.60))
-	_lo_supp_btn = _button("", false, 366.0, 42.0)
-	_lo_supp_btn.position = Vector2(24, 180)
-	_lo_supp_btn.add_theme_font_size_override("font_size", 15)
+	# Scope (left) and muzzle (right) share the row under the ammo picker.
+	_label(am, Vector2(24, 146), "SCOPE", 15, Color(0.88, 0.80, 0.60))
+	_label(am, Vector2(214, 146), "MUZZLE", 15, Color(0.88, 0.80, 0.60))
+	for i in LoadoutScript.SCOPES.size():
+		var sb := _button(str(LoadoutScript.SCOPES[i]["name"]), false, 56.0, 38.0)
+		sb.position = Vector2(24 + i * 60, 172)
+		sb.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sb.add_theme_font_size_override("font_size", 14)
+		sb.pressed.connect(_pick_scope.bind(i))
+		am.add_child(sb)
+		_lo_scope_btns.append(sb)
+	_lo_scope_desc = _label(am, Vector2(24, 216), "", 12, Color(0.70, 0.76, 0.76))
+	_lo_scope_desc.size = Vector2(176, 44)
+	_lo_scope_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_lo_supp_btn = _button("", false, 176.0, 38.0)
+	_lo_supp_btn.position = Vector2(214, 172)
+	_lo_supp_btn.add_theme_font_size_override("font_size", 13)
 	_lo_supp_btn.pressed.connect(_toggle_supp)
 	am.add_child(_lo_supp_btn)
-	_label(am, Vector2(24, 230), "A can muffles the report so targets react less.", 13, Color(0.70, 0.76, 0.76))
+	var supp_note := _label(am, Vector2(214, 216), "A can muffles the report so targets react less.", 12, Color(0.70, 0.76, 0.76))
+	supp_note.size = Vector2(176, 44)
+	supp_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
 func _update_preview(g: Dictionary) -> void:

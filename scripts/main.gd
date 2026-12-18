@@ -22,12 +22,17 @@ const GunSkin := preload("res://scripts/gun_skin.gd")
 const Props := preload("res://scripts/props.gd")
 
 
-const TARGET_DISTS := [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0]
+# Long-range lanes (2026-12-18): six more boards out to 2200 m. A .308 in
+# MATCH still arrives at 2000 m (~9 s flight, ~100 m/s); a .50 at 2200 m.
+const TARGET_DISTS := [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0, 1000.0, 1200.0, 1500.0, 1800.0, 2000.0, 2200.0]
 # Lateral offsets so nearer silhouettes never sit exactly on a farther target's
 # line of sight from the firing point (the old straight lane blocked 200 m at 100 m).
 const TARGET_X := {
 	100.0: 6.0, 200.0: -6.0, 300.0: 4.0, 400.0: -4.0,
 	500.0: 2.5, 600.0: -2.5, 700.0: 5.5, 800.0: -5.5,
+	# Far lanes alternate wider so no near silhouette sits in a far line of
+	# sight from the deck (x=0); 1000/1200 clear the +-8.15 m sign boards.
+	1000.0: 10.5, 1200.0: -10.5, 1500.0: 6.5, 1800.0: -6.5, 2000.0: 4.0, 2200.0: -4.0,
 }
 # Each lane now carries a different target: mass (kg) sets how fast it topples
 # and how much energy it takes to knock down, thick (m) is what the round has
@@ -37,6 +42,8 @@ const TARGET_X := {
 const TARGET_KINDS := {
 	100.0: "ply", 200.0: "popper", 300.0: "armor", 400.0: "ply",
 	500.0: "popper", 600.0: "concrete", 700.0: "armor", 800.0: "concrete",
+	1000.0: "ply", 1200.0: "popper", 1500.0: "armor",
+	1800.0: "ply", 2000.0: "popper", 2200.0: "concrete",
 }
 const TARGET_KIND_DEFS := {
 	"ply": {"label": "PLYWOOD", "mass": 5.0, "thick": 0.060, "penetrable": true, "pen_mm": 25.0, "pen_k": 4.0, "pen_min": 70.0, "surface": "wood", "topple": 0.0, "color": Color(0.42, 0.31, 0.18), "rough": 0.86, "metal": 0.0},
@@ -47,8 +54,8 @@ const TARGET_KIND_DEFS := {
 # 62 deg instead of 75: at 75 the 100 m silhouette was only 10 px tall at
 # 720p and the opening frame read as empty grass and sky.
 const HIP_FOV := 62.0
-const SCOPE_FOV := 6.2
-const SCOPE_FOV_TIGHT := 4.2
+# No fixed scope FOV any more: the field of view comes from the chosen
+# scope's magnification (Loadout.SCOPES) via _scope_fov().
 const BOLT_TIME := 1.15
 # 2.0 s gives the magazine drop, off-screen reach, fresh-mag lift and seat
 # beat room to read in first person (was 1.0 s, which was too quick to see).
@@ -60,7 +67,7 @@ const MAG_BASE := Vector3(0.0, -0.168, 0.025)
 const MAG_SIZE := 5
 const ZERO_STEP := 100.0
 const ZERO_MIN := 100.0
-const ZERO_MAX := 800.0
+const ZERO_MAX := 2400.0
 const SLOWMO_SCALE := 0.3
 const BASE_SENS := 0.0022
 const TARGET_Y := 1.25
@@ -135,7 +142,7 @@ var _impact_tick := 0
 # Mouse look multiplier from the Settings panel (0.5x/0.75x/1x/1.5x). BASE_SENS
 # itself is frozen; this starts at 1.0 so the selftest baseline is unchanged.
 var sens_scale := 1.0
-var scope_tight := false
+var scope_index := 1
 var _was_captured := false
 var _bolt_sfx_done := false
 var sfx_shot: AudioStreamPlayer
@@ -150,7 +157,7 @@ var sfx_impact_rock: AudioStreamPlayer
 # Start looking a touch to the right so the 100 m lane is in frame on load.
 var yaw := -0.0593
 var pitch := -0.0045  # start with the 100 m aiming disc, not its head, on the crosshair
-var last_report := "RANGE HOT  |  100 to 800 m"
+var last_report := "RANGE HOT  |  100 to 2200 m"
 var last_hit: Dictionary = {}
 var zero_cache: Dictionary = {}
 var _hud_tick := 0.0
@@ -399,7 +406,7 @@ func _setup_environment() -> void:
 	env.fog_light_color = Color(0.72, 0.76, 0.80)
 	env.fog_light_energy = 1.0
 	env.fog_sun_scatter = 0.36
-	env.fog_density = 0.00024
+	env.fog_density = 0.00011
 	env.fog_aerial_perspective = 0.46
 	env.fog_sky_affect = 0.20
 	# Compatibility/Web ignores some of these, but where glow runs it gives
@@ -710,10 +717,10 @@ func _build_range() -> void:
 	# colour variation, instead of one lollipop sphere per trunk.
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 20261217
-	for i in 108:
+	for i in 150:
 		var side := -1.0 if (i % 2 == 0) else 1.0
 		var tx := side * rng.randf_range(22.0, 165.0)
-		var tz := -rng.randf_range(20.0, 980.0)
+		var tz := -rng.randf_range(20.0, 2150.0)
 		var kind := 0 if (i % 5 != 0) else 1
 		_add_tree(rw, kind, Vector3(tx, 0.0, tz), rng.randf_range(1.0, 1.85), trunk_mat, leaf_mats, rng, _range_solids)
 	# Low bushes just off the mown lane so the mid-ground is not bare.
@@ -739,8 +746,10 @@ func _build_range() -> void:
 	var ridge_far := _mat(Color(0.32, 0.40, 0.455), 1.0)
 	ridge_far.cull_mode = BaseMaterial3D.CULL_DISABLED
 	ridge_far.rim_enabled = false
-	_build_ridge(rw, 1080.0, 1320.0, 1580.0, 52.0, 72.0, 1.7, ridge_near)
-	_build_ridge(rw, 1600.0, 1950.0, 2400.0, 115.0, 120.0, 4.3, ridge_far)
+	# Ridges moved back from 1080/1600 m (2026-12-18): the old near ridge cut
+	# across the lane at 1080 m and walled off every target past 800 m.
+	_build_ridge(rw, 2600.0, 2900.0, 3250.0, 70.0, 95.0, 1.7, ridge_near)
+	_build_ridge(rw, 3300.0, 3700.0, 4300.0, 130.0, 140.0, 4.3, ridge_far)
 
 	# Grass tufts around the deck and down the lane shoulders.
 	if not test_mode:
@@ -2127,10 +2136,10 @@ func _set_mission_map(on: bool) -> void:
 		return
 	_mission_map_on = on
 	# The valley needs real aerial perspective to layer the ridges (a ridge at
-	# 1500 m is ~40% haze); the flat range keeps the thin 0.00024 haze so the
-	# 800 m boards stay crisp.
+	# 1500 m is ~40% haze); the flat range keeps thin 0.00011 haze so the
+	# 2200 m boards stay crisp (the old 0.00024 put 41% fog on the far lanes).
 	if _env != null:
-		_env.fog_density = 0.00034 if on else 0.00024
+		_env.fog_density = 0.00034 if on else 0.00011
 	range_root.visible = not on
 	base_root.visible = on
 	if _range_ground_body != null:
@@ -2176,6 +2185,12 @@ func _make_target(dist: float) -> Node3D:
 	var t := Node3D.new()
 	t.position = Vector3(0.0, 0.0, -dist)
 	t.set_meta("distance", dist)
+	# Long-range lanes carry larger boards (standard 2 km range practice): at
+	# 2x a 2 km silhouette is ~13 px tall at 16x instead of a 6 px speck. The
+	# scale carries the hit boxes and berm with it; mass/topple stay per kind.
+	var grow: float = clampf(dist / 1000.0, 1.0, 2.0)
+	if grow > 1.0:
+		t.scale = Vector3(grow, grow, grow)
 	add_child(t)
 	# The fall animation rotates only the silhouette and its hit boxes; the
 	# earth backstop stays fixed. Rotating the old root t buried the berm
@@ -2612,6 +2627,10 @@ func _on_menu_setting_changed(key: String, _value) -> void:
 	if key == "gun" or key == "ammo" or key == "supp":
 		_loadout_changed()
 		return
+	if key == "scope":
+		# Picked from the pause menu: change the optic without refilling.
+		_select_scope(int(_value))
+		return
 	_update_hud()
 
 
@@ -2659,9 +2678,25 @@ func _select_supp(on: bool) -> void:
 	_swap_loadout()
 
 
+# Scope changes never touch the magazine: _swap_loadout() would refill in
+# free practice and cancel a bolt cycle, so cycle the optic in place.
+func _select_scope(idx: int) -> void:
+	scope_index = posmod(idx, Loadout.SCOPES.size())
+	if menu != null:
+		menu.set_loadout(gun_index, ammo_index, supp_on, scope_index)
+	last_report = "SCOPE  |  %s  (%.1f deg field)" % [str(Loadout.scope(scope_index)["name"]), _scope_fov()]
+	_update_hud()
+
+
+## Scope field of view from the magnification: tan(half) = tan(hip/2) / mag.
+func _scope_fov() -> float:
+	var mag: float = float(Loadout.scope(scope_index)["mag"])
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(HIP_FOV) * 0.5) / mag))
+
+
 func _swap_loadout() -> void:
 	if menu != null:
-		menu.set_loadout(gun_index, ammo_index, supp_on)
+		menu.set_loadout(gun_index, ammo_index, supp_on, scope_index)
 	_loadout_changed()
 
 
@@ -2673,6 +2708,7 @@ func _loadout_apply(sync_from_menu: bool) -> void:
 		gun_index = posmod(int(menu.values.get("gun", 0)), Loadout.GUNS.size())
 		ammo_index = posmod(int(menu.values.get("ammo", 0)), Loadout.AMMOS.size())
 		supp_on = bool(menu.values.get("supp", false))
+		scope_index = posmod(int(menu.values.get("scope", 1)), Loadout.SCOPES.size())
 	gun_def = Loadout.gun(gun_index)
 	ammo_def = Loadout.ammo(ammo_index)
 	gun_mag = int(gun_def["mag"])
@@ -2747,7 +2783,7 @@ func _close_menu() -> void:
 func _on_menu_start() -> void:
 	_close_menu()
 	reset_range()
-	last_report = "RANGE HOT  |  100 to 800 m"
+	last_report = "RANGE HOT  |  100 to 2200 m"
 	_update_hud()
 	_grab_mouse()
 
@@ -3283,7 +3319,7 @@ func _process(delta: float) -> void:
 			player.rotation.y = yaw + sway_x + _camera_recoil_yaw()
 			cam.rotation.x = pitch + sway_y + _camera_recoil_pitch()
 			cam.rotation.z = _camera_recoil_roll()
-		var want := (SCOPE_FOV_TIGHT if scope_tight else SCOPE_FOV) if aiming else HIP_FOV
+		var want := _scope_fov() if aiming else HIP_FOV
 		cam.fov = lerp(cam.fov, want, 1.0 - exp(-delta * 18.0))
 		var in_bullet_cam: bool = bullet_cam_node != null and bullet_cam_node.current
 		var scoped := cam.fov < 18.0 and not in_bullet_cam
@@ -3405,13 +3441,9 @@ func _unhandled_input(event: InputEvent) -> void:
 			else:
 				reset_range(true)
 		elif event.physical_keycode == KEY_Q:
-			scope_tight = false
-			last_report = "SCOPE ZOOM  |  WIDE (6.2 deg)"
-			_update_hud()
+			_select_scope(scope_index - 1)
 		elif event.physical_keycode == KEY_E:
-			scope_tight = true
-			last_report = "SCOPE ZOOM  |  TIGHT (4.2 deg)"
-			_update_hud()
+			_select_scope(scope_index + 1)
 		elif event.physical_keycode == KEY_SPACE:
 			fire()
 		elif event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_5:
@@ -3524,7 +3556,12 @@ func _zero_angle(range_m: float) -> float:
 
 func adjust_zero(step: int) -> void:
 	zero_range = clampf(zero_range + ZERO_STEP * step, ZERO_MIN, ZERO_MAX)
-	last_report = "ZERO SET  |  %d m" % int(zero_range)
+	if _zero_angle(zero_range) >= 0.699:
+		# Solver hit its 40 deg ceiling: this round cannot reach that far
+		# (subsonic tops out ~1.0 km, the .30 ~2.07 km).
+		last_report = "ZERO SET  |  %d m  |  OUT OF REACH FOR THIS ROUND" % int(zero_range)
+	else:
+		last_report = "ZERO SET  |  %d m" % int(zero_range)
 	_update_hud()
 
 
@@ -4260,12 +4297,12 @@ func _update_hud() -> void:
 		wind_dir = "<-"
 	var gust := wind.length() - Wind.BASE_SPEED * Wind.scale
 	var trend := "STEADY" if test_mode else Wind.trend_at(_wind_time)
-	var zoom_txt := "TIGHT" if scope_tight else "WIDE "
+	var zoom_txt := "%s (%.1f\u00b0)" % [str(Loadout.scope(scope_index)["name"]), _scope_fov()]
 	var ammo_txt := "%d / %d" % [ammo, gun_mag]
 	if mission_active:
 		ammo_txt += "  (+%d spare)" % mission_reserve
 	# Crosswind on its own line: one merged WIND line ran into the centre banner.
-	hud.info_label.text = "GUN    %s  %s%s\nZERO   %d m\nWIND   %.1f m/s %s  %s %+.1f\nCROSS  %+.1f m/s\nZOOM   %s [Q/E]\nAMMO   %s\nBULLET FOLLOW  %s [B]" % [
+	hud.info_label.text = "GUN    %s  %s%s\nZERO   %d m\nWIND   %.1f m/s %s  %s %+.1f\nCROSS  %+.1f m/s\nSCOPE  %s [Q/E]\nAMMO   %s\nBULLET FOLLOW  %s [B]" % [
 		str(gun_def.get("name", "")), str(ammo_def.get("name", "")),
 		" +SUPP" if supp_on else "", int(zero_range), wind.length(), wind_dir, trend, gust, wind.x,
 		zoom_txt, ammo_txt, "ON" if bullet_cam else "OFF",

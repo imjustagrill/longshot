@@ -78,12 +78,12 @@ It uses the simpler Compatibility renderer, so it looks worse than the .exe.
 | Click canvas | Capture the mouse |
 | `W A S D` | Walk (you can leave the firing deck) |
 | Arrow keys / mouse | Look |
-| Right mouse (hold) | Scope in (FOV 62 hip -> 6.2 wide scope) |
-| `Q` / `E` | Scope zoom wide (6.2 deg) / tight (4.2 deg) |
+| Right mouse (hold) | Scope in (FOV 62 hip -> the selected scope's field) |
+| `Q` / `E` | Step the scope 8x / 12x / 16x (also picked in the loadout screen) |
 | Left mouse / `Space` | Fire |
 | `Shift` (hold) | Steady the scope sway |
 | `Shift` (hold, climb phase) | Run up the rear flank (5.4 m/s) |
-| Mouse wheel | Zero the scope: 100, 200, ..., 800 m |
+| Mouse wheel | Zero the scope: 100, 200, ..., 2400 m (rounds that cannot reach report OUT OF REACH) |
 | `R` | Reload (current magazine: 5 rounds, 10 on the JACKAL 6.5) |
 | `1` – `5` | Select rifle: Kestrel, Badger, Bruin, Jackal, Trapper |
 | `C` / `X` | Cycle ammunition (MATCH / SUBSONIC / HOLLOW POINT) / toggle the suppressor |
@@ -117,9 +117,12 @@ projectile in 0.3x slow motion. The scope zero is solved by
 bisection (`Ballistics.zero_angle`): the launch direction is the camera forward
 rotated up by the angle that crosses the line of sight at the selected zero
 range. Beyond that range, hold over with the reticle's vertical mil dots
-(1 mil = 6.65 px at 6.2 deg / 720p; 12 mil below centre, 5 mil each side).
-An 800 m shot zeroed at 200 m needs 9.81 mil, so the 12 mil of holdover covers
-every zero setting.
+(12 mil below centre, 5 mil each side; the mil spacing scales with the
+scope's field, so the holdover is the same in mils at 8x, 12x and 16x).
+An 800 m shot zeroed at 200 m needs 9.81 mil; a 2000 m .308 shot zeroed at
+200 m would need ~114 mil (a 228 m drop), so long shots are meant to be
+dialled on the zero wheel: a 2000 m zero is 6.7 deg up, 9.0 s of flight,
+~96 m/s arrival.
 
 ## Loadout: rifles, ammunition and suppressor
 
@@ -162,8 +165,10 @@ rifle, stat bars and ammo descriptions; the choice persists in
 
 ## Targets and impact damage
 
-The range runs eight lanes (`100 ply, 200 popper, 300 armor, 400 ply,
-500 popper, 600 concrete, 700 armor, 800 concrete`). Four target kinds differ
+The range runs fourteen lanes (`100 ply, 200 popper, 300 armor, 400 ply,
+500 popper, 600 concrete, 700 armor, 800 concrete, 1000 ply, 1200 popper,
+1500 armor, 1800 ply, 2000 popper, 2200 concrete`); lanes past 800 m stand
+taller boards (up to 2x at 2 km) and alternate sides of the lane. Four target kinds differ
 in mass, thickness, armour and what a bullet does to them:
 
 | Kind | Mass | Thickness | Response |
