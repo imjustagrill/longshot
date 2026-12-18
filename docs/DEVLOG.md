@@ -804,3 +804,26 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 - `--import` clean, smoke exit 0, web pck grew 95.9 -> 129.4 MB (sky texture
   uncompressed in pck; the import is lossless because web Compatibility does
   not guarantee BC6H).
+## Vegetation root fix: sample the rendered terrain (2026-12-18)
+
+User report: "Can we fix this grass bug? The trees do the same thing." — clarified as grass and
+trees floating above or sinking into the ground in Kestrel Valley.
+
+Cause: the terrain mesh is an 83 x 126 grid on a 12 m step, so between grid vertices the surface you
+see is the cell's flat triangle. Everything standing on the ground was placed with the analytic
+`_mission_height()` (the smooth field), which disagrees with the rendered triangle by up to 4.6 m on
+the cliff lip (x 16.8, z -5.2) and ~0.4 m along the rear trail; 18 % of the walkable x +-260,
+z -260..160 area was off by more than 0.15 m. Hence tufts and trunks hovering on the downhill side
+and buried on the uphill side.
+
+Fix: the analytic field is now `_mission_h()` (and the mesh builder uses it, with the grid
+constants `MISSION_X0/Z0/STEP/NX/NZ` shared between builder and sampler). `_mission_height()` keeps
+its name and becomes the triangle-accurate sampler: cell lookup, then barycentric interpolation on
+the a-b-c (tx >= tz) or a-c-d half, matching the index order in `_build_mission_terrain`. Trees,
+grass, boulders, stakes and the player's feet all call it, so placement agrees with the mesh and
+with the concave collider built from the same triangles.
+
+Selftest: the two analytic-shape assertions (spur reaches the floor by z = -155; mountain mass and
+valley walls) moved to `_mission_h()` — the sampled height at z = -155 is 0.045 m, the triangle
+edge, not a regression. Floor and sightline checks stay on `_mission_height()`. `SELFTEST PASS
+(fails=0)`, smoke clean, web screenshot of the rear trail shows every tuft rooted.

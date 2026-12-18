@@ -101,13 +101,13 @@ func run() -> void:
 	print("mission map: perch pad h %.2f, eye %.2f, floor at z -40 %.3f, -155 %.3f, -455 %.3f" % [
 		host._mission_height(0.0, 0.6), eye_h, host._mission_height(0.0, -40.0), host._mission_height(0.0, -155.0), host._mission_height(0.0, -455.0),
 	])
-	if host._mission_height(0.0, -155.0) > 0.001 or host._mission_height(20.0, -170.0) > 0.001:
+	if host._mission_h(0.0, -155.0) > 0.001 or host._mission_h(20.0, -170.0) > 0.001:
 		print("SELFTEST FAIL: spur does not reach the valley floor by z = -155")
 		fails += 1
 	if host._mission_height(0.0, -455.0) != 0.0 or host._mission_height(-26.0, -540.0) != 0.0:
 		print("SELFTEST FAIL: valley floor under the base is not flat at y = 0")
 		fails += 1
-	if host._mission_height(0.0, 900.0) < 40.0 or absf(host._mission_height(600.0, -455.0)) < 20.0:
+	if host._mission_h(0.0, 900.0) < 40.0 or absf(host._mission_h(600.0, -455.0)) < 20.0:
 		print("SELFTEST FAIL: mountain mass / valley walls missing")
 		fails += 1
 	for cfg in host.MISSION_ENEMIES:

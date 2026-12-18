@@ -1328,8 +1328,17 @@ func _build_grass_tufts(grass_mat: Material) -> void:
 
 
 
-func _mission_height(x: float, z: float) -> float:
-	# Analytic terrain for the mission map. The shooter stands on a rock pad at
+# 12 m grid the mission terrain mesh is built on (shared by the mesh builder
+# and the height sampler below so the two can never drift apart).
+const MISSION_X0 := -492.0
+const MISSION_Z0 := -1020.0
+const MISSION_STEP := 12.0
+const MISSION_NX := 83
+const MISSION_NZ := 126
+
+
+func _mission_h(x: float, z: float) -> float:
+	# Analytic terrain for the mission map (the smooth field the mesh samples). The shooter stands on a rock pad at
 	# z = 0, MISSION_PERCH_H above the valley floor; a 12 m cliff drops away in
 	# front so the sightline clears the lip, then the spur slopes down to the
 	# flat valley floor (y = 0) by z = -155. The base sits on that floor between
@@ -1372,17 +1381,42 @@ func _mission_height(x: float, z: float) -> float:
 	return h + rim * (60.0 + 170.0 * clampf(n, 0.0, 1.0))
 
 
+func _mission_height(x: float, z: float) -> float:
+	# Height of the RENDERED terrain, not the analytic field: the mesh is a 12 m
+	# grid, so between vertices the visible surface is one of the cell's two flat
+	# triangles, which sits up to 4.5 m off the smooth _mission_h on the cliff lip
+	# (and ~0.4 m on the rear flank). Trees, grass, boulders, stakes and the
+	# player's feet sample this so nothing floats above or sinks into the ground.
+	var fx := clampf((x - MISSION_X0) / MISSION_STEP, 0.0, float(MISSION_NX - 1) - 0.0001)
+	var fz := clampf((z - MISSION_Z0) / MISSION_STEP, 0.0, float(MISSION_NZ - 1) - 0.0001)
+	var i := int(fx)
+	var j := int(fz)
+	var tx := fx - float(i)
+	var tz := fz - float(j)
+	var xa := MISSION_X0 + float(i) * MISSION_STEP
+	var za := MISSION_Z0 + float(j) * MISSION_STEP
+	var ha := _mission_h(xa, za)
+	var hb := _mission_h(xa + MISSION_STEP, za)
+	var hc := _mission_h(xa + MISSION_STEP, za + MISSION_STEP)
+	var hd := _mission_h(xa, za + MISSION_STEP)
+	if tx >= tz:
+		# Triangle a-b-c: the tx >= tz half of the cell (diagonal a-c).
+		return ha + (hb - ha) * tx + (hc - hb) * tz
+	# Triangle a-c-d: the tx < tz half.
+	return ha + (hc - hd) * tx + (hd - ha) * tz
+
+
 func _build_mission_terrain(parent: Node3D) -> void:
 	# 12 m grid, 83 x 126 vertices (x -492..492, z -1020..480, extended south to
 	# carry the back valley and the rear rim; 12 m is the
 	# coarsest cell that still gives a clean cliff lip at the perch pad and a
 	# dead-flat floor (vertices at z = -300, -312 ... are all y = 0 between the
 	# walls). Per-vertex normals come from the analytic gradient.
-	var x0 := -492.0
-	var z0 := -1020.0
-	var step := 12.0
-	var nx := 83
-	var nz := 126
+	var x0 := MISSION_X0
+	var z0 := MISSION_Z0
+	var step := MISSION_STEP
+	var nx := MISSION_NX
+	var nz := MISSION_NZ
 	var verts := PackedVector3Array()
 	var norms := PackedVector3Array()
 	var faces := PackedVector3Array()
@@ -1393,11 +1427,11 @@ func _build_mission_terrain(parent: Node3D) -> void:
 		var z := z0 + float(j) * step
 		for i in nx:
 			var x := x0 + float(i) * step
-			var y := _mission_height(x, z)
+			var y := _mission_h(x, z)
 			verts[j * nx + i] = Vector3(x, y, z)
 			var e := 3.0
-			var hx := _mission_height(x + e, z) - _mission_height(x - e, z)
-			var hz := _mission_height(x, z + e) - _mission_height(x, z - e)
+			var hx := _mission_h(x + e, z) - _mission_h(x - e, z)
+			var hz := _mission_h(x, z + e) - _mission_h(x, z - e)
 			norms[j * nx + i] = Vector3(-hx, 2.0 * e, -hz).normalized()
 	for j in nz - 1:
 		for i in nx - 1:
