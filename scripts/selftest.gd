@@ -1,0 +1,382 @@
+extends RefCounted
+## Headless self-test extracted from main.gd (issue #9). Run via main.gd
+## `-- --selftest`: it drives the main node passed as `host`, reading and
+## writing host state and calling host methods, so main keeps its public
+## surface and the printed selftest lines are unchanged.
+
+const Ballistics := preload("res://scripts/ballistics.gd")
+const Wind := preload("res://scripts/wind.gd")
+
+var host
+
+
+func _init(host_ref) -> void:
+	host = host_ref
+
+
+func run() -> void:
+	print("SELFTEST start  build=Longshot  engine=%s" % Engine.get_version_info()["string"])
+	var fails := 0
+	for zr in [100.0, 300.0, 600.0]:
+		var ang := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, zr)
+		var r := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang, Vector3.ZERO, zr, 0.0005)
+		print("zero %.0f m: pitch %.6f rad  y@range %.4f m  tof %.3f s" % [zr, ang, r["y"], r["t"]])
+		if abs(float(r["y"])) > 0.02:
+			fails += 1
+
+	var ang300 := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, 300.0)
+	var r600 := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang300, Vector3.ZERO, 600.0, 0.0005)
+	print("zero 300 m at 600 m: y %.3f m (must be below line of sight)" % r600["y"])
+	if float(r600["y"]) > -0.5:
+		fails += 1
+
+	var ang200 := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, 200.0)
+	var r200w := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang200, Vector3(4.0, 0.0, 0.0), 200.0, 0.0005)
+	print("wind +4 m/s at 200 m: drift x %+.4f m, tof %.3f s" % [r200w["x"], r200w["t"]])
+	if float(r200w["x"]) <= 0.0:
+		fails += 1
+
+	await host.get_tree().physics_frame
+	await host.get_tree().process_frame
+	var tgt: Node3D = null
+	for t in host.targets:
+		if int(t.get_meta("distance")) == 200:
+			tgt = t
+	if tgt == null:
+		print("SELFTEST FAIL: 200 m target missing")
+		fails += 1
+	else:
+		host.zero_range = 200.0
+		host.aiming = false
+		var center: Vector3 = tgt.global_position + Vector3(0.0, host.TARGET_Y, 0.0)
+		var aim_dir: Vector3 = (center - host.cam.global_position).normalized()
+		host.yaw = atan2(-aim_dir.x, -aim_dir.z)
+		host.pitch = asin(clampf(aim_dir.y, -1.0, 1.0))
+		host.player.rotation.y = host.yaw
+		host.cam.rotation.x = host.pitch
+		await host.get_tree().process_frame
+		host.last_hit = {}
+		host.fire()
+		await host.get_tree().create_timer(0.9).timeout
+		print("live shot: ", host.last_report)
+		print("live hit dict: ", host.last_hit)
+		if str(host.last_hit.get("zone", "")) != "CHEST":
+			fails += 1
+		if abs(float(host.last_hit.get("distance", 0.0)) - 200.0) > 1.0:
+			fails += 1
+
+	# Mission map ("Kestrel Valley"): the perch is MISSION_PERCH_H above a flat
+	# valley floor, every hostile stands on that floor, and the sightline from
+	# the eye down to each hostile clears the cliff lip and the spur nose by at
+	# least a metre (measured at 38 samples; the pinch is the lip at z = -3.2).
+	var eye_h: float = host._mission_height(0.0, 0.6) + 1.66
+	print("mission map: perch pad h %.2f, eye %.2f, floor at z -40 %.3f, -155 %.3f, -455 %.3f" % [
+		host._mission_height(0.0, 0.6), eye_h, host._mission_height(0.0, -40.0), host._mission_height(0.0, -155.0), host._mission_height(0.0, -455.0),
+	])
+	if host._mission_height(0.0, -155.0) > 0.001 or host._mission_height(20.0, -170.0) > 0.001:
+		print("SELFTEST FAIL: spur does not reach the valley floor by z = -155")
+		fails += 1
+	if host._mission_height(0.0, -455.0) != 0.0 or host._mission_height(-26.0, -540.0) != 0.0:
+		print("SELFTEST FAIL: valley floor under the base is not flat at y = 0")
+		fails += 1
+	if host._mission_height(0.0, 900.0) < 40.0 or absf(host._mission_height(600.0, -455.0)) < 20.0:
+		print("SELFTEST FAIL: mountain mass / valley walls missing")
+		fails += 1
+	for cfg in host.MISSION_ENEMIES:
+		var ed := float(cfg["dist"])
+		var ex := float(cfg["x"])
+		if absf(host._mission_height(ex, -ed)) > 0.001:
+			print("SELFTEST FAIL: hostile at %.0f m is not on the valley floor" % ed)
+			fails += 1
+		var clear_min := 1e9
+		for k in range(1, 39):
+			var zz := -ed * float(k) / 38.0
+			var ly: float = eye_h + (1.17 - eye_h) * (zz / -ed)
+			var lx := ex * (zz / -ed)
+			clear_min = minf(clear_min, ly - host._mission_height(lx, zz))
+		print("mission map: sightline to %.0f m at x %.0f clears terrain by %.2f m" % [ed, ex, clear_min])
+		if clear_min < 1.0:
+			print("SELFTEST FAIL: sightline to %.0f m is blocked or grazes the ground" % ed)
+			fails += 1
+	# The map swap must be reversible: range collider off and base colliders on
+	# while the mission is up, and the shooter back at eye level on the range.
+	host._set_mission_map(true)
+	var rl_on: int = host._range_ground_body.collision_layer
+	var bl_on := -1
+	var py_on: float = host.player.position.y
+	if host._base_solids.size() > 0:
+		bl_on = host._base_solids[0].collision_layer
+	host._set_mission_map(false)
+	var rl_off: int = host._range_ground_body.collision_layer
+	var bl_off := -1
+	if host._base_solids.size() > 0:
+		bl_off = host._base_solids[0].collision_layer
+	print("mission map: swap range layer %d->%d, base layer %d->%d, player y %.2f->%.2f, range visible %s, base visible %s" % [
+		rl_on, rl_off, bl_on, bl_off, py_on, host.player.position.y, str(host.range_root.visible), str(host.base_root.visible),
+	])
+	if rl_on != 0 or rl_off != 1 or bl_on != 1 or bl_off != 0:
+		print("SELFTEST FAIL: mission map collision layers not swapped")
+		fails += 1
+	if py_on < host.MISSION_PERCH_H or absf(host.player.position.y - 0.05) > 0.01:
+		print("SELFTEST FAIL: mission map did not place and then restore the player")
+		fails += 1
+	if not host.range_root.visible or host.base_root.visible:
+		print("SELFTEST FAIL: mission map visibility not restored")
+		fails += 1
+
+	# Live shot from the perch: _mission_begin() bails under test_mode, so it is
+	# called with the flag briefly off. Wind is zeroed (test_mode freezes it) so
+	# the 380 m hostile's chest is the only variable; zero 400 is the nearest
+	# step and lands ~7 cm high at 380 m, still inside the chest box.
+	var ws_save: float = Wind.scale
+	var wind_save: Vector3 = host.wind
+	Wind.scale = 0.0
+	host.test_mode = false
+	host.reset_range(false)
+	host._mission_begin()
+	host.test_mode = true
+	await host.get_tree().physics_frame
+	await host.get_tree().process_frame
+	await host.get_tree().process_frame
+	# --- Infiltration: rear approach, walkable route, arrival ----------------
+	if host.mission_phase != "climb":
+		print("SELFTEST FAIL: mission did not open in the climb phase (%s)" % host.mission_phase)
+		fails += 1
+	var climb_d: float = Vector2(host.player.position.x, host.player.position.z).distance_to(Vector2(0.0, 0.6))
+	print("mission climb: start (%.1f, %.2f, %.1f) phase %s, %.0f m to the perch, rear flank z %.0f" % [
+		host.player.position.x, host.player.position.y, host.player.position.z, host.mission_phase, climb_d, host.player.position.z,
+	])
+	if climb_d < 100.0 or host.player.position.z < 40.0 or host.player.position.y > 20.0:
+		print("SELFTEST FAIL: climb start is not at the foot of the rear flank")
+		fails += 1
+	# Walking due north with no steering from the start must pass inside the
+	# arrival circle by a margin: the nearest the line gets to the pad centre is
+	# |CLIMB_START.x|, so it has to be well under CLIMB_ARRIVE_R.
+	if absf(host.CLIMB_START.x) > host.CLIMB_ARRIVE_R - 3.0:
+		print("SELFTEST FAIL: straight walk from the start grazes the arrival circle (min %.1f m vs r %.1f)" % [absf(host.CLIMB_START.x), host.CLIMB_ARRIVE_R])
+		fails += 1
+	# The route must be walkable: sample the stake trail every 1 m and take the
+	# steepest ground slope along or across it (the character's floor limit is
+	# 45 deg, so anything over 40 is a route that would stall or slide).
+	var max_slope := 0.0
+	var route_len := 0.0
+	for pi in host.CLIMB_PATH.size() - 1:
+		var pa: Vector2 = host.CLIMB_PATH[pi]
+		var pb: Vector2 = host.CLIMB_PATH[pi + 1]
+		var seg: float = pa.distance_to(pb)
+		route_len += seg
+		var pd: Vector2 = (pb - pa) / seg
+		var pn: Vector2 = Vector2(-pd.y, pd.x)
+		var psteps := int(seg)
+		for pk in psteps + 1:
+			var pp: Vector2 = pa + pd * (seg * float(pk) / float(psteps))
+			var sl1: float = absf(host._mission_height(pp.x + pd.x * 0.5, pp.y + pd.y * 0.5) - host._mission_height(pp.x - pd.x * 0.5, pp.y - pd.y * 0.5))
+			var sl2: float = absf(host._mission_height(pp.x + pn.x * 0.5, pp.y + pn.y * 0.5) - host._mission_height(pp.x - pn.x * 0.5, pp.y - pn.y * 0.5))
+			max_slope = maxf(max_slope, maxf(sl1, sl2))
+	var climb_rise: float = host._mission_height(0.0, 0.6) - host._mission_height(host.CLIMB_START.x, host.CLIMB_START.z)
+	print("mission route: %.0f m, rise %.1f m, max slope %.1f deg" % [route_len, climb_rise, rad_to_deg(atan(max_slope))])
+	if route_len < 100.0 or climb_rise < 25.0 or rad_to_deg(atan(max_slope)) > 40.0:
+		print("SELFTEST FAIL: rear climb route is too short, too flat or too steep")
+		fails += 1
+	# Arrival still flips to overwatch and snaps the view downrange, and puts the
+	# player on the pad itself so the pad clamp has nothing to do afterwards.
+	host.mission_climb_time = 83.0
+	host.player.position = Vector3(2.0, host._mission_height(2.0, 6.0) + 0.25, 6.0)
+	host._climb_tick(0.05)
+	print("mission arrive: phase %s, yaw %.2f pitch %.2f, pad (%.1f, %.2f, %.1f), climb %.0f s" % [
+		host.mission_phase, host.yaw, host.pitch, host.player.position.x, host.player.position.y, host.player.position.z, host.mission_climb_time,
+	])
+	if host.mission_phase != "overwatch" or absf(host.yaw) > 0.001 or absf(host.pitch + 0.10) > 0.001 or absf(host.player.position.z - 3.2) > 0.01:
+		print("SELFTEST FAIL: reaching the pad did not open the overwatch phase")
+		fails += 1
+	var en0 = null
+	for e in host.mission_enemies:
+		if is_instance_valid(e) and absf(float(e.distance) - 380.0) < 1.0:
+			en0 = e
+	if en0 == null or host.mission_enemies.size() != 4:
+		print("SELFTEST FAIL: mission did not spawn 4 hostiles (found %d)" % host.mission_enemies.size())
+		fails += 1
+	else:
+		host.wind = Vector3.ZERO
+		host.zero_range = 400.0
+		host.aiming = false
+		var chest: Vector3 = en0.global_position + Vector3(0.0, 1.17, 0.0)
+		var ad: Vector3 = (chest - host.cam.global_position).normalized()
+		host.yaw = atan2(-ad.x, -ad.z)
+		host.pitch = asin(clampf(ad.y, -1.0, 1.0))
+		host.player.rotation.y = host.yaw
+		host.cam.rotation.x = host.pitch
+		await host.get_tree().process_frame
+		host.last_hit = {}
+		host.fire()
+		# Poll frame by frame so the blood burst is counted while it is still
+		# alive (the mist lasts 0.42 s, so a single 1.4 s wait would miss it).
+		var t_shot := Time.get_ticks_msec()
+		var blood_peak := 0
+		while Time.get_ticks_msec() - t_shot < 1400:
+			await host.get_tree().process_frame
+			var red_now := 0
+			for fx in host.impact_fx:
+				var fmat = fx.get("mat", null)
+				if fmat != null and fmat.albedo_color.r > 0.30 and fmat.albedo_color.g < 0.10:
+					red_now += 1
+			blood_peak = maxi(blood_peak, red_now)
+		print("mission shot: ", host.last_report)
+		print("mission hit: ", host.last_hit)
+		if str(host.last_hit.get("zone", "")) != "CHEST" or absf(float(host.last_hit.get("distance", 0.0)) - 380.0) > 1.0:
+			print("SELFTEST FAIL: live shot from the perch did not register on the 380 m hostile")
+			fails += 1
+		if host.mission_score <= 0 or host.mission_shots != 1:
+			print("SELFTEST FAIL: mission score/shot counter did not move")
+			fails += 1
+		# One body hit wounds, so the figure must still be standing (hp 2).
+		if bool(en0.down):
+			print("SELFTEST FAIL: a single body hit killed a two-hit hostile")
+			fails += 1
+		print("mission blood: red fx peak %d in one frame" % blood_peak)
+		if blood_peak < 10:
+			print("SELFTEST FAIL: no blood burst seen for the 380 m body hit")
+			fails += 1
+		if host.mission_close != 0:
+			print("SELFTEST FAIL: a direct hit was counted as a near miss (%d)" % host.mission_close)
+			fails += 1
+		# The wound sent en0 sprinting for cover (_mission_hit -> go_cover).
+		# Put it back on its mark so the near-miss shots below stay deterministic.
+		en0.position = Vector3(-16.0, 0.0, -380.0)
+		en0.cover_going = false
+		en0.in_cover = false
+		en0.rotation.y = 0.0
+		# Near miss 1 — close pass: aim 1.5 m above the chest; the round flies
+		# over the head inside NEAR_PASS_R (2.5 m) and never touches the body.
+		var close_before: int = host.mission_close
+		host.last_hit = {}
+		var over: Vector3 = en0.global_position + Vector3(0.0, 1.17 + 1.5, 0.0)
+		var ao: Vector3 = (over - host.cam.global_position).normalized()
+		host.yaw = atan2(-ao.x, -ao.z)
+		host.pitch = asin(clampf(ao.y, -1.0, 1.0))
+		host.player.rotation.y = host.yaw
+		host.cam.rotation.x = host.pitch
+		await host.get_tree().process_frame
+		host.fire()
+		await host.get_tree().create_timer(1.4).timeout
+		print("mission near pass: ", host.last_report, "  |  close %d->%d flinch %.2f alert %.2f" % [close_before, host.mission_close, float(en0.flinch_t), float(en0.alert_t)])
+		if host.mission_close <= close_before or float(en0.flinch_t) <= 0.0 or float(en0.alert_t) <= 0.0:
+			print("SELFTEST FAIL: close pass over the 380 m hostile was not detected")
+			fails += 1
+		if bool(host.last_hit.get("hit", false)):
+			print("SELFTEST FAIL: close-pass shot struck the hostile (should be a miss)")
+			fails += 1
+		# Near miss 2 — round lands beside them: aim at the dirt 3 m to the side
+		# and 3 m short of the feet; wherever it strikes it is within 8 m.
+		var close_before2: int = host.mission_close
+		en0.flinch_t = 0.0
+		en0.alert_t = 0.0
+		host.last_hit = {}
+		var dirt: Vector3 = en0.global_position + Vector3(3.0, 0.0, 2.6)
+		var ag: Vector3 = (dirt - host.cam.global_position).normalized()
+		host.yaw = atan2(-ag.x, -ag.z)
+		host.pitch = asin(clampf(ag.y, -1.0, 1.0))
+		host.player.rotation.y = host.yaw
+		host.cam.rotation.x = host.pitch
+		await host.get_tree().process_frame
+		host.fire()
+		await host.get_tree().create_timer(1.4).timeout
+		print("mission near land: ", host.last_report, "  |  close %d->%d flinch %.2f" % [close_before2, host.mission_close, float(en0.flinch_t)])
+		if host.mission_close <= close_before2 or float(en0.flinch_t) <= 0.0:
+			print("SELFTEST FAIL: round landing beside the 380 m hostile was not detected")
+			fails += 1
+		if bool(host.last_hit.get("hit", false)):
+			print("SELFTEST FAIL: near-land shot struck a hostile (should be a ground strike)")
+			fails += 1
+		# Take cover + return fire: sprint 3.6 m behind the blast wall, hide,
+		# then peek (shoot_now -> muzzle flash) and drop back down. Reset to
+		# the mark first: the near-miss shots above already sent en0 to cover.
+		en0.position = Vector3(-16.0, 0.0, -380.0)
+		en0.cover_going = false
+		en0.in_cover = false
+		en0.go_cover()
+		var t_cover := 0.0
+		var ticks := 0
+		while not bool(en0.in_cover) and ticks < 200:
+			en0.tick(0.05, 0.0)
+			t_cover += 0.05
+			ticks += 1
+		var cov_gap: float = Vector2(en0.position.x - (-12.5), en0.position.z - (-379.15)).length()
+		print("mission cover: in_cover=%s after %.2f s, gap %.2f m, pos (%.2f, %.2f)" % [str(bool(en0.in_cover)), t_cover, cov_gap, float(en0.position.x), float(en0.position.z)])
+		if not bool(en0.in_cover) or cov_gap > 0.15 or t_cover > 2.2:
+			print("SELFTEST FAIL: hostile did not reach cover in a 3.6 m sprint")
+			fails += 1
+		var t_peek := 0.0
+		ticks = 0
+		while not bool(en0.shoot_now) and ticks < 200:
+			en0.tick(0.05, 0.0)
+			t_peek += 0.05
+			ticks += 1
+		var peeked: bool = bool(en0.peeking)
+		var cd_at_peek: float = float(en0.fire_cd)
+		en0.shoot_now = false
+		var flash_before: int = host.impact_fx.size()
+		if peeked:
+			host._enemy_shot(en0)
+		var yellow := 0
+		for i in range(flash_before, host.impact_fx.size()):
+			var fm = host.impact_fx[i].get("mat", null)
+			if fm != null and fm.albedo_color.r > 0.9 and fm.albedo_color.g > 0.7 and fm.albedo_color.b < 0.6:
+				yellow += 1
+		print("mission fire: peeked=%s after %.2f s, cooldown %.1f s, muzzle flash fx %d" % [str(peeked), t_peek, cd_at_peek, yellow])
+		if not peeked or cd_at_peek < 2.5 or yellow < 1:
+			print("SELFTEST FAIL: hostile in cover never peeked to fire")
+			fails += 1
+		for k in 40:
+			en0.tick(0.05, 0.0)
+		print("mission peek done: peeking=%s crouch %.2f" % [str(bool(en0.peeking)), float(en0._crouch)])
+		if bool(en0.peeking) or float(en0._crouch) < 1.4:
+			print("SELFTEST FAIL: hostile did not drop back into cover after the peek")
+			fails += 1
+	host.wind = wind_save
+	Wind.scale = ws_save
+	host.reset_range(false)
+
+	# Dynamic wind model: smooth, positive, stronger downrange, and exactly the
+	# base wind at t = 0 so the fixed-wind self-test baseline stays unchanged.
+	var w_min := 1e9
+	var w_max := -1e9
+	var w_step := 0.0
+	var wx_min := 1e9
+	var wx_max := -1e9
+	var wz_min := 1e9
+	var wz_max := -1e9
+	for i in 160:
+		var wt := i * 0.5
+		var wv := Wind.vector_at(wt, 0.0)
+		var ws := wv.length()
+		w_min = minf(w_min, ws)
+		w_max = maxf(w_max, ws)
+		w_step = maxf(w_step, absf(Wind.vector_at(wt + 0.1, 0.0).length() - ws))
+		wx_min = minf(wx_min, wv.x)
+		wx_max = maxf(wx_max, wv.x)
+		wz_min = minf(wz_min, wv.z)
+		wz_max = maxf(wz_max, wv.z)
+	var w0 := Wind.deck_vector(0.0)
+	var w_deck5 := Wind.speed_at(5.0, 0.0)
+	var w_800 := Wind.speed_at(5.0, 800.0)
+	print("wind model: t=0 deck %.3f m/s, deck range %.2f..%.2f m/s, max step/0.1s %.3f, 800 m gain x%.2f, cross %+.2f..%+.2f, head %+.2f..%+.2f" % [
+		w0.x, w_min, w_max, w_step, w_800 / w_deck5, wx_min, wx_max, wz_min, wz_max,
+	])
+	if absf(w0.x - Wind.BASE_SPEED) > 0.0001 or w0.y != 0.0 or w0.z != 0.0:
+		fails += 1
+	# Gust range eased 2.0 -> 1.9 m/s with the calmer swell; the crosswind must
+	# reach both signs and the downrange component must swing head and tail,
+	# i.e. the wind no longer only pushes right.
+	if w_min < 1.5 or w_max - w_min < 1.9 or w_step > 0.15:
+		fails += 1
+	if wx_min > -1.0 or wx_max < 1.0 or wz_min > -1.0 or wz_max < 1.0:
+		fails += 1
+	if w_800 <= w_deck5 * 1.3:
+		fails += 1
+	print("selftest wind: %.2f m/s along +X  (trend %s)" % [host.wind.x, Wind.trend_at(host._wind_time)])
+	if host.wind != Vector3(Wind.BASE_SPEED, 0.0, 0.0):
+		fails += 1
+
+	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
+	host.get_tree().quit(0 if fails == 0 else 1)

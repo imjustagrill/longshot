@@ -11,457 +11,10 @@ const HudScript := preload("res://scripts/hud.gd")
 const Wind := preload("res://scripts/wind.gd")
 const MenuScript := preload("res://scripts/menu.gd")
 const EnemyScript := preload("res://scripts/enemy.gd")
+const Shaders := preload("res://scripts/shaders.gd")
+const Fx := preload("res://scripts/fx.gd")
+const Selftest := preload("res://scripts/selftest.gd")
 
-
-# --- Visual pass shaders -----------------------------------------------------
-# The range is drawn entirely with primitives, so these three GLES3 shaders
-# carry the surface detail that would otherwise need texture files: a procedural
-# sky with layered clouds, a mottled grass / mown-lane ground, and wind-swayed
-# grass tufts. All are plain Godot shading-language shaders, which is the
-# only kind that works through the Web (gl_compatibility) export.
-const SKY_SHADER := """
-shader_type sky;
-uniform vec3 top_color : source_color = vec3(0.10, 0.26, 0.54);
-uniform vec3 horizon_color : source_color = vec3(0.72, 0.80, 0.85);
-uniform vec3 ground_color : source_color = vec3(0.20, 0.24, 0.18);
-uniform vec3 sun_color : source_color = vec3(1.0, 0.88, 0.68);
-uniform vec3 cloud_lit : source_color = vec3(0.97, 0.95, 0.90);
-uniform vec3 cloud_shade : source_color = vec3(0.48, 0.55, 0.64);
-uniform float cloud_cover = 0.44;
-uniform float cloud_scale = 0.72;
-
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 5; i++) {
-		v += a * vnoise(p);
-		p = p * 2.03 + vec2(17.1, 9.3);
-		a *= 0.5;
-	}
-	return v;
-}
-void sky() {
-	vec3 dir = normalize(EYEDIR);
-	float y = dir.y;
-	vec3 col = mix(horizon_color, top_color, pow(clamp(y, 0.0, 1.0), 0.55));
-	vec3 sun_dir = normalize(LIGHT0_DIRECTION);
-	float sun_dot = max(dot(dir, sun_dir), 0.0);
-	col += sun_color * (pow(sun_dot, 900.0) * 8.0 + pow(sun_dot, 24.0) * 0.20 + pow(sun_dot, 4.0) * 0.05);
-	if (y > 0.0) {
-		vec2 uv = dir.xz / (y + 0.16);
-		uv = uv * 0.65 + vec2(TIME * 0.004, TIME * 0.0015);
-		float n = fbm(uv * cloud_scale);
-		float detail = fbm(uv * cloud_scale * 4.1 + 4.0);
-		float c = smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.17, n + (detail - 0.5) * 0.34);
-		vec3 cc = mix(cloud_shade, cloud_lit, clamp(0.30 + (n - 0.5) * 1.8 + detail * 0.42, 0.0, 1.0));
-		cc += sun_color * pow(sun_dot, 8.0) * 0.20;
-		col = mix(col, cc, c * smoothstep(0.0, 0.16, y) * 0.95);
-	} else {
-		col = mix(horizon_color, ground_color, clamp(-y * 4.0, 0.0, 1.0));
-	}
-	col = mix(col, horizon_color, pow(1.0 - clamp(abs(y), 0.0, 1.0), 8.0) * 0.35);
-	COLOR = col * (0.94 + 0.10 * LIGHT0_ENERGY * clamp(sun_dot + 0.2, 0.0, 1.0));
-}
-"""
-
-const GROUND_SHADER := """
-shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
-uniform vec3 grass_dark : source_color = vec3(0.092, 0.123, 0.060);
-uniform vec3 grass_light : source_color = vec3(0.205, 0.245, 0.120);
-uniform vec3 grass_dry : source_color = vec3(0.34, 0.29, 0.16);
-uniform vec3 dirt_dark : source_color = vec3(0.165, 0.135, 0.095);
-uniform vec3 dirt_light : source_color = vec3(0.285, 0.235, 0.165);
-varying vec3 wp;
-
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm3(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 3; i++) {
-		v += a * vnoise(p);
-		p = p * 2.07 + vec2(11.7, 5.1);
-		a *= 0.5;
-	}
-	return v;
-}
-void vertex() {
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-}
-void fragment() {
-	vec2 p = wp.xz;
-	float big = fbm3(p * 0.045);
-	float mid = fbm3(p * 0.37 + 7.0);
-	float fine = vnoise(p * 3.4);
-	vec3 g = mix(grass_dark, grass_light, smoothstep(0.30, 0.72, big * 0.62 + mid * 0.38));
-	float dry = smoothstep(0.54, 0.82, fbm3(p * 0.085 + 19.0));
-	g = mix(g, grass_dry, dry * 0.48);
-	g *= 0.84 + 0.30 * fine;
-	// Extra detail octaves, faded by view distance so the far field does not
-	// shimmer: a clump scale and a blade-scale speckle near the firing line.
-	float dist = length(VERTEX);
-	float dnear = clamp(1.0 - dist / 45.0, 0.0, 1.0);
-	g *= 1.0 + (vnoise(p * 9.0 + 3.1) - 0.5) * 0.26 * dnear;
-	g *= 1.0 + (vnoise(p * 0.9 + 2.0) - 0.5) * 0.14 * clamp(1.0 - dist / 300.0, 0.0, 1.0);
-	// Mown firing lane (about 8 m wide) with subtle mowing stripes.
-	float edge = abs(wp.x) + (mid - 0.5) * 1.1;
-	float lane = (1.0 - smoothstep(3.5, 4.6, edge)) * smoothstep(2.2, -0.6, wp.z);
-	float stripe = 0.5 + 0.5 * sin(wp.z * 2.4 + big * 1.5);
-	g = mix(g, g * vec3(1.08, 1.05, 0.94), lane * 0.50);
-	g *= mix(1.0, 0.91 + 0.15 * stripe, lane);
-	// Worn footpath down the centre of the lane.
-	float pc = 0.08 + sin(wp.z * 0.055) * 0.50;
-	float rag = vnoise(p * 1.9) * 0.55 + fine * 0.45;
-	float path = 1.0 - smoothstep(0.22, 0.72, abs(wp.x - pc) + (mid - 0.5) * 0.40 + (rag - 0.5) * 0.26);
-	path *= smoothstep(1.2, -0.8, wp.z);
-	vec3 d = mix(dirt_dark, dirt_light, fine * 0.58 + mid * 0.42);
-	float peb = smoothstep(0.92, 1.0, vnoise(p * 11.0)) * path;
-	d = mix(d, vec3(0.46, 0.41, 0.34), peb * 0.55);
-	g = mix(g, d, path * 0.72);
-	float cs = vnoise(p * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(p * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
-	g *= 1.0 - 0.14 * smoothstep(0.56, 0.80, cs);
-	ALBEDO = g;
-	ROUGHNESS = 0.96;
-	SPECULAR = 0.06;
-}
-"""
-
-const GRASS_SHADER := """
-shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
-uniform vec3 root_color : source_color = vec3(0.072, 0.096, 0.042);
-uniform vec3 tip_color : source_color = vec3(0.258, 0.292, 0.128);
-uniform vec3 dry_color : source_color = vec3(0.33, 0.275, 0.15);
-varying float vh;
-varying float vphase;
-varying float vdry;
-
-void vertex() {
-	vh = clamp(VERTEX.y / 0.44, 0.0, 1.0);
-	vec3 origin = MODEL_MATRIX[3].xyz;
-	vphase = origin.x * 0.7 + origin.z * 0.9;
-	vdry = fract(sin(dot(origin.xz, vec2(12.9898, 78.233))) * 43758.5453);
-	float gust = sin(TIME * 1.6 + vphase) + 0.35 * sin(TIME * 3.1 + vphase * 1.7);
-	VERTEX.x += gust * 0.035 * vh * vh;
-	VERTEX.z += gust * 0.022 * vh * vh;
-}
-void fragment() {
-	vec3 col = mix(root_color, tip_color, smoothstep(0.0, 0.85, vh));
-	col = mix(col, dry_color, smoothstep(0.78, 0.99, vdry) * 0.45);
-	ALBEDO = col;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.05;
-}
-"""
-
-const LEAF_SHADER := """
-shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
-uniform vec3 leaf_dark : source_color = vec3(0.050, 0.090, 0.042);
-uniform vec3 leaf_light : source_color = vec3(0.150, 0.225, 0.100);
-varying vec3 wp;
-varying vec3 wn;
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float hash31(vec3 p) {
-	p = fract(p * 0.1031);
-	p += dot(p, p.yzx + 33.33);
-	return fract((p.x + p.y) * p.z);
-}
-float vnoise3(vec3 p) {
-	vec3 i = floor(p);
-	vec3 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float n000 = hash31(i);
-	float n100 = hash31(i + vec3(1.0, 0.0, 0.0));
-	float n010 = hash31(i + vec3(0.0, 1.0, 0.0));
-	float n110 = hash31(i + vec3(1.0, 1.0, 0.0));
-	float n001 = hash31(i + vec3(0.0, 0.0, 1.0));
-	float n101 = hash31(i + vec3(1.0, 0.0, 1.0));
-	float n011 = hash31(i + vec3(0.0, 1.0, 1.0));
-	float n111 = hash31(i + vec3(1.0, 1.0, 1.0));
-	return mix(mix(mix(n000, n100, f.x), mix(n010, n110, f.x), f.y),
-		mix(mix(n001, n101, f.x), mix(n011, n111, f.x), f.y), f.z);
-}
-void vertex() {
-	// Lumpy crowns: push vertices along the normal with 3D noise so each
-	// canopy clump has an irregular silhouette instead of a clean sphere.
-	float rr = length(VERTEX);
-	float lump = vnoise3(VERTEX * 2.3) - 0.5;
-	VERTEX += NORMAL * lump * (0.16 + rr * 0.20);
-	// Leaf flutter: a small high-frequency push along the normal so the crown
-	// shimmers in the wind (per tier, so no shear between crown clumps).
-	VERTEX += NORMAL * (vnoise3(VERTEX * 3.1 + vec3(TIME * 0.8, TIME * 0.5, 0.0)) - 0.5) * 0.05;
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-void fragment() {
-	// Two scales of leaf clumping in world space break up the smooth spheres,
-	// and the upward-facing sides read lighter than the shaded underside.
-	float n1 = vnoise(vec2(wp.x + wp.z, wp.y * 1.4) * 2.1);
-	float n2 = vnoise(vec2(wp.z - wp.x, wp.y * 1.9) * 6.3);
-	float m = clamp(0.18 + n1 * 0.52 + n2 * 0.30 + wn.y * 0.14, 0.0, 1.0);
-	vec3 col = mix(leaf_dark, leaf_light, m);
-	// Per-tree tint from the instance origin: breaks the uniform green wall
-	// into olive, blue-green and younger yellow-green crowns.
-	float h = fract(sin(dot(MODEL_MATRIX[3].xz, vec2(12.9898, 78.233))) * 43758.5453);
-	col *= mix(vec3(1.10, 0.98, 0.84), vec3(0.86, 1.00, 1.04), h) * mix(0.86, 1.12, fract(h * 7.13));
-	// Same cloud-shadow field as the terrain.
-	float cs = vnoise((wp.xz) * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise((wp.xz) * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
-	col *= 1.0 - 0.18 * smoothstep(0.56, 0.80, cs);
-	ALBEDO = col * mix(0.50, 1.0, clamp(wn.y * 0.55 + 0.52, 0.0, 1.0));
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.05;
-}
-"""
-
-const WEATHER_SHADER := """
-shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
-// World-space weathering for the built-up compound. Mode 0 concrete (drip
-// streaks, formwork joints, grime at the base), 1 corrugated roof (ribs plus
-// rust blotches), 2 gravel apron (pebbles), 3 tarmac (speckle and wear).
-// Base colours stay the same as the flat _mat materials they replace.
-uniform vec3 base_color : source_color = vec3(0.37, 0.355, 0.32);
-uniform vec3 stain_color : source_color = vec3(0.20, 0.19, 0.17);
-uniform vec3 rust_color : source_color = vec3(0.30, 0.17, 0.09);
-uniform int mode = 0;
-uniform float roughness = 0.93;
-uniform float cloud_shadow = 0.18;
-varying vec3 wp;
-varying vec3 wn;
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm3(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 3; i++) {
-		v += a * vnoise(p);
-		p = p * 2.07 + vec2(9.3, 4.7);
-		a *= 0.5;
-	}
-	return v;
-}
-void vertex() {
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-void fragment() {
-	vec3 col = base_color;
-	float dist = length(VERTEX);
-	float dnear = clamp(1.0 - dist / 700.0, 0.0, 1.0);
-	if (mode == 0) {
-		float blot = fbm3(vec2(wp.x + wp.z * 0.7, wp.y) * 0.55);
-		col *= 0.86 + 0.26 * blot;
-		// Vertical faces only: rain streaks running down from the top edge.
-		float vert = 1.0 - clamp(wn.y * wn.y * 4.0, 0.0, 1.0);
-		float drip = vnoise(vec2((wp.x - wp.z) * 3.2, wp.y * 0.22 + 9.0));
-		col = mix(col, stain_color, smoothstep(0.60, 0.88, drip) * 0.40 * vert * dnear);
-		// Grime gradient at the foot of the wall.
-		col *= 0.80 + 0.20 * smoothstep(0.0, 2.4, wp.y);
-		// Formwork joints every 2.4 m.
-		float jl = abs(fract((wp.y + 0.2) / 2.4) - 0.5);
-		col *= 1.0 - 0.14 * smoothstep(0.455, 0.50, jl) * vert;
-	} else if (mode == 1) {
-		// Ribs run along the sheet; rust blooms in patches and along the ribs.
-		float ribs = 0.5 + 0.5 * sin((wp.x - wp.z) * 5.5);
-		col *= 0.86 + 0.22 * ribs;
-		float rust = smoothstep(0.50, 0.82, fbm3(wp.xz * 0.35 + vec2(wp.y * 2.0, 3.0)));
-		col = mix(col, rust_color, rust * 0.50);
-		col *= 0.92 + 0.14 * vnoise(wp.xz * 3.0);
-	} else if (mode == 2) {
-		float peb = vnoise(wp.xz * 4.5) * 0.6 + vnoise(wp.xz * 11.0) * 0.4;
-		col *= 0.78 + 0.46 * mix(0.5, peb, dnear);
-		float patches = fbm3(wp.xz * 0.06);
-		col *= 0.88 + 0.22 * patches;
-	} else {
-		float sp = vnoise(wp.xz * 6.0) * 0.5 + vnoise(wp.xz * 15.0) * 0.5;
-		col *= 0.84 + 0.30 * mix(0.5, sp, dnear);
-		col *= 0.90 + 0.18 * fbm3(wp.xz * 0.05 + 3.0);
-	}
-	float cs = vnoise(wp.xz * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(wp.xz * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
-	col *= 1.0 - cloud_shadow * smoothstep(0.56, 0.80, cs);
-	ALBEDO = col;
-	ROUGHNESS = roughness;
-	SPECULAR = 0.04;
-}
-"""
-
-
-const ROCK_SHADER := """
-shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
-// Boulders: stratified stone with moss creeping over the upward faces. The
-// mesh stays a lumpy sphere; the shading carries the rock read.
-uniform vec3 rock_dark : source_color = vec3(0.150, 0.140, 0.128);
-uniform vec3 rock_light : source_color = vec3(0.360, 0.335, 0.295);
-uniform vec3 moss_col : source_color = vec3(0.095, 0.130, 0.062);
-uniform float cloud_shadow = 0.18;
-varying vec3 wp;
-varying vec3 wn;
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm3(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 3; i++) {
-		v += a * vnoise(p);
-		p = p * 2.07 + vec2(9.3, 4.7);
-		a *= 0.5;
-	}
-	return v;
-}
-void vertex() {
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-}
-void fragment() {
-	float n = fbm3(vec2(wp.x + wp.z, wp.y * 1.7) * 1.3);
-	vec3 col = mix(rock_dark, rock_light, smoothstep(0.28, 0.76, n));
-	col *= 0.82 + 0.34 * vnoise(vec2(wp.x - wp.z, wp.y) * 5.0);
-	col = mix(col, moss_col, smoothstep(0.42, 0.86, wn.y) * (0.35 + 0.40 * fbm3(wp.xz * 0.9)));
-	float cs = vnoise(wp.xz * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(wp.xz * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
-	col *= 1.0 - cloud_shadow * smoothstep(0.56, 0.80, cs);
-	ALBEDO = col;
-	ROUGHNESS = 0.94;
-	SPECULAR = 0.04;
-}
-"""
-
-
-const WOOD_SHADER := """
-shader_type spatial;
-render_mode diffuse_burley, specular_schlick_ggx;
-uniform vec3 wood_dark : source_color = vec3(0.105, 0.060, 0.028);
-uniform vec3 wood_light : source_color = vec3(0.255, 0.155, 0.080);
-varying vec3 lpos;
-void vertex() {
-	lpos = VERTEX;
-}
-void fragment() {
-	// Local-space grain: warp the stripes along the length of the part and
-	// add a fine second frequency so the stock reads as walnut, not flat brown.
-	float warp = sin(lpos.z * 16.0 + sin(lpos.x * 30.0) * 1.3);
-	float g = sin(lpos.y * 230.0 + warp * 3.0 + lpos.x * 55.0);
-	float fine = sin(lpos.y * 520.0 + warp * 5.0);
-	ALBEDO = mix(wood_dark, wood_light, clamp(0.42 + 0.30 * g + 0.12 * fine, 0.0, 1.0));
-	ROUGHNESS = 0.58;
-	SPECULAR = 0.35;
-}
-"""
-
-
-const HUD_GRADE_SHADER := """
-shader_type canvas_item;
-uniform float vignette = 0.34;
-uniform float grain = 0.025;
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-void fragment() {
-	vec2 uv = UV;
-	float v = smoothstep(0.36, 0.90, length((uv - 0.5) * vec2(1.02, 1.08)));
-	float top = smoothstep(0.16, 0.0, uv.y) * 0.30;
-	float bot = smoothstep(0.82, 1.0, uv.y) * 0.46;
-	float a = clamp(v * vignette + top + bot, 0.0, 0.86);
-	float n = hash21(uv * vec2(1920.0, 1080.0) + floor(TIME * 24.0) * 17.0) - 0.5;
-	vec3 col = vec3(0.012, 0.018, 0.024) + vec3(n * grain);
-	COLOR = vec4(col, a);
-}
-"""
-
-const FLAG_SHADER := """
-shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
-// Waving flag for the base flagpoles. wave_t is fed from _process every frame
-// (a plain uniform rather than TIME, which is not reliable in spatial vertex
-// shaders on the compatibility renderer). UV.x is the distance from the hoist
-// so the pole edge stays pinned.
-uniform vec3 color_a : source_color = vec3(0.20, 0.24, 0.16);
-uniform vec3 color_b : source_color = vec3(0.72, 0.62, 0.34);
-uniform float wave_t = 0.0;
-void vertex() {
-	float w = UV.x;
-	float ph = wave_t * 5.0 + VERTEX.y * 2.2 - w * 5.0;
-	VERTEX.y += sin(ph) * 0.18 * w + sin(ph * 2.1 + 1.3) * 0.06 * w;
-}
-void fragment() {
-	float band = step(0.50, fract(UV.y * 1.0 + UV.x * 0.35));
-	ALBEDO = mix(color_a, color_b, band * 0.55);
-	ROUGHNESS = 0.92;
-	SPECULAR = 0.05;
-}
-"""
 
 const TARGET_DISTS := [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0]
 # Lateral offsets so nearer silhouettes never sit exactly on a farther target's
@@ -760,7 +313,7 @@ func _setup_environment() -> void:
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
 	var sky_sh := Shader.new()
-	sky_sh.code = SKY_SHADER
+	sky_sh.code = Shaders.SKY_SHADER
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = sky_sh
 	sky_mat.set_shader_parameter("top_color", Color(0.095, 0.26, 0.56))
@@ -945,7 +498,7 @@ func _build_range() -> void:
 	]
 	var trunk_mat := _mat(Color(0.21, 0.15, 0.095), 0.98)
 	var leaf_sh := Shader.new()
-	leaf_sh.code = LEAF_SHADER
+	leaf_sh.code = Shaders.LEAF_SHADER
 	var leaf_mats := []
 	var leaf_pairs := [
 		[Color(0.042, 0.078, 0.038), Color(0.115, 0.185, 0.082)],
@@ -970,7 +523,7 @@ func _build_range() -> void:
 	ground_mesh.size = Vector2(5000.0, 5000.0)
 	var ground_mat := ShaderMaterial.new()
 	var ground_sh := Shader.new()
-	ground_sh.code = GROUND_SHADER
+	ground_sh.code = Shaders.GROUND_SHADER
 	ground_mat.shader = ground_sh
 	ground_mesh.material = ground_mat
 	var gm := MeshInstance3D.new()
@@ -1078,7 +631,7 @@ func _build_range() -> void:
 	if not test_mode:
 		var grass_mat := ShaderMaterial.new()
 		var grass_sh := Shader.new()
-		grass_sh.code = GRASS_SHADER
+		grass_sh.code = Shaders.GRASS_SHADER
 		grass_mat.shader = grass_sh
 		_build_grass_tufts(grass_mat)
 
@@ -1449,121 +1002,6 @@ func _build_grass_tufts(grass_mat: Material) -> void:
 # Mission world: mountain perch over a valley base ("Kestrel Valley")
 # ---------------------------------------------------------------------------
 
-const MISSION_TERRAIN_SHADER := """
-shader_type spatial;
-render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
-uniform vec3 rock_dark : source_color = vec3(0.098, 0.094, 0.092);
-uniform vec3 rock_light : source_color = vec3(0.300, 0.278, 0.250);
-uniform vec3 scree_col : source_color = vec3(0.250, 0.230, 0.196);
-uniform vec3 forest_col : source_color = vec3(0.028, 0.050, 0.026);
-uniform vec3 scrub_dark : source_color = vec3(0.055, 0.078, 0.040);
-uniform vec3 scrub_light : source_color = vec3(0.225, 0.238, 0.115);
-uniform vec3 scrub_dry : source_color = vec3(0.330, 0.285, 0.145);
-uniform vec3 floor_dark : source_color = vec3(0.105, 0.125, 0.070);
-uniform vec3 floor_light : source_color = vec3(0.225, 0.230, 0.125);
-uniform vec3 snow : source_color = vec3(0.78, 0.81, 0.87);
-uniform float cloud_shadow = 0.18;
-varying vec3 wp;
-varying float vslope;
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm3(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 3; i++) {
-		v += a * vnoise(p);
-		p = p * 2.07 + vec2(9.3, 4.7);
-		a *= 0.5;
-	}
-	return v;
-}
-void vertex() {
-	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	vslope = 1.0 - clamp(NORMAL.y, 0.0, 1.0);
-}
-void fragment() {
-	vec2 p = wp.xz;
-	// Detail fades with view distance so the fine octaves do not shimmer at
-	// 500 m; near the player they carry the surface.
-	float dist = length(VERTEX);
-	float dfar = clamp(1.0 - dist / 420.0, 0.0, 1.0);
-	float dnear = clamp(1.0 - dist / 70.0, 0.0, 1.0);
-	float big = fbm3(p * 0.014);
-	float mid = fbm3(p * 0.13 + 7.0);
-	float fine = vnoise(p * 0.85) * 0.62 + vnoise(p * 2.2 + 3.0) * 0.38;
-	float grain = vnoise(p * 6.5 + 1.7);
-	// Scrub / alpine turf: big patches of green and straw-brown, clumped by
-	// the mid and fine octaves instead of one flat tone.
-	float dry = smoothstep(0.52, 0.82, big * 0.55 + mid * 0.45);
-	vec3 veg = mix(scrub_dark, scrub_light, smoothstep(0.24, 0.78, big * 0.5 + mid * 0.34 + fine * 0.16 * dfar));
-	veg = mix(veg, scrub_dry, dry * 0.42);
-	veg *= 0.80 + 0.36 * mix(0.5, fine, dfar);
-	// Clump shadows (tufts darken the turf between them) and a crisp near-field
-	// speckle: the 0.85/m octave alone read as soft blotches at arm's length.
-	veg *= 0.74 + 0.44 * smoothstep(0.22, 0.80, vnoise(p * 1.6 + 11.0) * 0.55 + vnoise(p * 0.55 + 5.0) * 0.45);
-	veg *= 1.0 + (hash21(floor(p * 14.0)) - 0.5) * 0.30 * dnear;
-	veg *= 1.0 + (grain - 0.5) * 0.22 * dnear;
-	// Exposed rock with horizontal strata warped by the mid noise.
-	// Gullies: a second, vertically stretched noise so the big valley faces
-	// read as eroded rock instead of flat sand-coloured sheets.
-	float band = fbm3(vec2(wp.y * 0.42 + mid * 2.2, p.x * 0.045 + p.y * 0.02));
-	// Domain-warped by its own low-frequency field: the plain stretched noise
-	// read as regular corduroy stripes on the big faces.
-	float gw = fbm3(p * 0.021 + 17.0);
-	float gully = fbm3(vec2(p.x * 0.17 + p.y * 0.12 + gw * 1.45, wp.y * 0.028 + gw * 0.20));
-	vec3 rock = mix(rock_dark, rock_light, smoothstep(0.14, 0.86, band * 0.70 + gully * 0.30));
-	rock *= 0.60 + 0.70 * smoothstep(0.24, 0.76, gully);
-	rock *= 0.82 + 0.36 * fine;
-	rock *= 1.0 + (grain - 0.5) * 0.18 * dnear;
-	// Rock takes over on steep ground; the edge is broken by noise so grass
-	// tongues run down the scree instead of a clean contour line.
-	float rk = smoothstep(0.040, 0.155, vslope + (mid - 0.5) * 0.075 + (fine - 0.5) * 0.045);
-	// Boulder fields: noise-chosen patches of bare stone even on gentle ground
-	// (the rear flank averages 14 deg, so slope alone never reaches the rock
-	// threshold there).
-	float outc = smoothstep(0.60, 0.78, fbm3(p * 0.045 + 31.0)) * (0.55 + 0.45 * smoothstep(0.15, 0.8, fine));
-	vec3 col = mix(veg, rock, max(rk, outc * 0.85));
-	// Conifer belt below the treeline: dark green patches where the slope is
-	// not bare rock, so the valley walls carry a second tone under the stone.
-	float forest = smoothstep(0.50, 0.68, fbm3(p * 0.012 + 83.0)) * (1.0 - smoothstep(60.0, 140.0, wp.y));
-	forest *= 1.0 - max(rk, outc * 0.85) * 0.8;
-	col = mix(col, forest_col * (0.70 + 0.65 * fine), forest * 0.72);
-	// Scree fans on moderate slopes.
-	float scree = smoothstep(0.50, 0.74, mid * 0.6 + big * 0.4) * smoothstep(0.03, 0.11, vslope + (fine - 0.5) * 0.03);
-	col = mix(col, scree_col * (0.86 + 0.26 * fine), scree * 0.55);
-	// Valley floor.
-	float low = 1.0 - smoothstep(0.6, 5.0, wp.y);
-	vec3 flr = mix(floor_dark, floor_light, smoothstep(0.25, 0.75, mid * 0.62 + fine * 0.38));
-	flr *= 0.86 + 0.28 * mix(0.5, fine, dfar);
-	col = mix(col, flr, low * 0.9);
-	// Snow on the top of the rim only, thinned on steep faces and broken up so
-	// rock pokes through the cap edge.
-	float cap = smoothstep(140.0, 240.0, wp.y + (big - 0.5) * 70.0);
-	cap *= 1.0 - 0.55 * smoothstep(0.25, 0.60, vslope);
-	cap *= 0.55 + 0.45 * smoothstep(0.28, 0.70, fine * 0.6 + mid * 0.4);
-	col = mix(col, snow * (0.93 + 0.10 * grain), cap * 0.84);
-	// Slow cloud shadows drifting over the valley (same field in the leaf,
-	// ground and base shaders so everything darkens together).
-	float cs = vnoise(p * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(p * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
-	col *= 1.0 - cloud_shadow * smoothstep(0.56, 0.80, cs);
-	ALBEDO = col;
-	ROUGHNESS = 0.95;
-	SPECULAR = 0.05;
-}
-"""
 
 
 func _mission_height(x: float, z: float) -> float:
@@ -1665,7 +1103,7 @@ func _build_mission_terrain(parent: Node3D) -> void:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	var tsh := Shader.new()
-	tsh.code = MISSION_TERRAIN_SHADER
+	tsh.code = Shaders.MISSION_TERRAIN_SHADER
 	var tmat := ShaderMaterial.new()
 	tmat.shader = tsh
 	var mi := MeshInstance3D.new()
@@ -1704,7 +1142,7 @@ func _build_mission_map() -> void:
 	# albedos as before) so the compound reads as weathered material instead of
 	# flat paint at scope zoom; props keep the plain _mat.
 	var wsh := Shader.new()
-	wsh.code = WEATHER_SHADER
+	wsh.code = Shaders.WEATHER_SHADER
 	_mm = {
 		"concrete": _weather_mat(wsh, Color(0.265, 0.252, 0.222), 0, Color(0.20, 0.19, 0.17), 0.93, Color(0.30, 0.17, 0.09)),
 		"concrete_dk": _weather_mat(wsh, Color(0.170, 0.166, 0.150), 0, Color(0.13, 0.125, 0.115), 0.93, Color(0.30, 0.17, 0.09)),
@@ -2212,7 +1650,7 @@ func _base_flagpole(r: Node3D, pos: Vector3) -> void:
 	mi.mesh = pm
 	var fm := ShaderMaterial.new()
 	var fsh := Shader.new()
-	fsh.code = FLAG_SHADER
+	fsh.code = Shaders.FLAG_SHADER
 	fm.shader = fsh
 	mi.material_override = fm
 	mi.rotation_degrees = Vector3(90.0, 0.0, 0.0)
@@ -2247,7 +1685,7 @@ func _build_mission_vegetation(r: Node3D) -> void:
 	rng.seed = 905321
 	var trunk_mat := _mat(Color(0.20, 0.145, 0.09), 0.98)
 	var leaf_sh := Shader.new()
-	leaf_sh.code = LEAF_SHADER
+	leaf_sh.code = Shaders.LEAF_SHADER
 	var leaf_mats := []
 	var leaf_pairs := [
 		[Color(0.036, 0.070, 0.040), Color(0.095, 0.160, 0.080)],
@@ -2261,7 +1699,7 @@ func _build_mission_vegetation(r: Node3D) -> void:
 		lsm.set_shader_parameter("leaf_light", pair[1])
 		leaf_mats.append(lsm)
 	var rsh := Shader.new()
-	rsh.code = ROCK_SHADER
+	rsh.code = Shaders.ROCK_SHADER
 	var stone := []
 	for pair in [[Color(0.150, 0.140, 0.128), Color(0.360, 0.335, 0.295)], [Color(0.110, 0.105, 0.098), Color(0.285, 0.265, 0.235)]]:
 		var rsm := ShaderMaterial.new()
@@ -2347,7 +1785,7 @@ func _build_mission_grass(r: Node3D) -> void:
 	rng.seed = 447021
 	var mesh := _make_tuft_mesh(rng)
 	var gsh := Shader.new()
-	gsh.code = GRASS_SHADER
+	gsh.code = Shaders.GRASS_SHADER
 	var gmat := ShaderMaterial.new()
 	gmat.shader = gsh
 	gmat.set_shader_parameter("root_color", Color(0.060, 0.078, 0.036))
@@ -2691,7 +2129,7 @@ func _spawn_player() -> void:
 	var gun_mat := _mat(Color(0.105, 0.115, 0.115), 0.40, 0.62)
 	var gun_dark := _mat(Color(0.035, 0.04, 0.042), 0.45, 0.50)
 	var wood_sh := Shader.new()
-	wood_sh.code = WOOD_SHADER
+	wood_sh.code = Shaders.WOOD_SHADER
 	var stock_mat := ShaderMaterial.new()
 	stock_mat.shader = wood_sh
 	stock_mat.set_shader_parameter("wood_dark", Color(0.105, 0.060, 0.028))
@@ -3324,31 +2762,7 @@ func _process(delta: float) -> void:
 	# that decayed during the 1.1 s hold would never be seen.
 	if hud != null and hud.reticle != null and hud.reticle.hit_t > 0.0 and hud.reticle.visible:
 		hud.reticle.hit_t = maxf(0.0, hud.reticle.hit_t - delta)
-	var keep_fx: Array = []
-	for fx in impact_fx:
-		var node: MeshInstance3D = fx["node"]
-		if not is_instance_valid(node):
-			continue
-		var age: float = float(fx["age"]) + delta
-		fx["age"] = age
-		var life: float = float(fx["life"])
-		if age >= life:
-			node.queue_free()
-			continue
-		var k: float = age / life
-		var vel: Vector3 = fx["vel"]
-		if bool(fx["grav"]):
-			vel.y -= 9.8 * float(fx["gs"]) * delta
-			vel *= maxf(0.0, 1.0 - 1.7 * delta)
-		fx["vel"] = vel
-		node.position += vel * delta
-		node.scale = Vector3.ONE * lerpf(1.0, float(fx["grow"]), k)
-		var mat: StandardMaterial3D = fx["mat"]
-		var col := mat.albedo_color
-		col.a = lerpf(float(fx["alpha"]), 0.0, k * k)
-		mat.albedo_color = col
-		keep_fx.append(fx)
-	impact_fx = keep_fx
+	Fx.update_impacts(self, delta)
 	_update_casings(delta)
 	if not test_mode:
 		# Browsers consume Esc for pointer lock and may not send it as a key
@@ -3691,12 +3105,8 @@ func fire() -> void:
 	var dir := (fwd * cos(ang) + up * sin(ang)).normalized()
 	var origin := cam.global_position + fwd * 0.05
 	if not test_mode and not aiming and viewmodel != null:
-		# Muzzle smoke in the world when firing from the shoulder (the scope
-		# view has no visible muzzle).
 		var mz: Vector3 = viewmodel.global_transform * Vector3(0.0, -0.082, -1.20)
-		var right := cam.global_transform.basis.x
-		_fx_ball(mz, 0.022, Color(0.68, 0.66, 0.62), 0.26, 3.6, 0.22, fwd * 1.4 + up * 0.35 + right * randf_range(-0.25, 0.25), false, 0.0, 0.0)
-		_fx_ball(mz + fwd * 0.06, 0.016, Color(0.56, 0.55, 0.53), 0.20, 3.0, 0.16, fwd * 2.0 + up * 0.22, false, 0.0, 0.0)
+		Fx.muzzle_smoke(self, mz, fwd, up, cam.global_transform.basis.x)
 	var b := BulletScript.new()
 	add_child(b)
 	# Snapshot the wind clock at firing; test_mode keeps the fixed-wind path.
@@ -3783,15 +3193,7 @@ func _vm_update(delta: float) -> void:
 		_recoil_age += delta
 		if _recoil_age > 0.7:
 			_recoil_age = -1.0
-	if _flash_t > 0.0:
-		_flash_t = maxf(0.0, _flash_t - delta)
-	var fk: float = clampf(_flash_t / 0.06, 0.0, 1.0)
-	if flash_root != null:
-		flash_root.visible = fk > 0.0
-		if fk > 0.0:
-			flash_root.scale = flash_root.scale.lerp(Vector3.ONE * (0.80 + 0.35 * fk), 0.5)
-	if flash_light != null:
-		flash_light.light_energy = 3.2 * fk * fk
+	Fx.update_muzzle_flash(self, delta)
 	var kick := _recoil_kick()
 	# Rifle kick: back, up and muzzle rise, applied on top of the base pose.
 	var vm_pos := VM_BASE + Vector3(0.0, 0.011 * kick, 0.058 * kick)
@@ -4084,54 +3486,11 @@ func _on_bullet_expired(b) -> void:
 
 
 func _fx_ball(pos: Vector3, radius: float, col: Color, life: float, grow: float, alpha: float, vel: Vector3, grav: bool, gs: float, glow: float) -> void:
-	var mesh := SphereMesh.new()
-	mesh.radius = radius
-	mesh.height = radius * 2.0
-	mesh.radial_segments = 8
-	mesh.rings = 4
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.albedo_color = Color(col.r, col.g, col.b, alpha)
-	if glow > 0.0:
-		mat.emission_enabled = true
-		mat.emission = col
-		mat.emission_energy_multiplier = glow
-	var mi := MeshInstance3D.new()
-	mi.mesh = mesh
-	mi.material_override = mat
-	mi.position = pos
-	add_child(mi)
-	impact_fx.append({
-		"node": mi, "mat": mat, "vel": vel, "age": 0.0, "life": life,
-		"grow": grow, "alpha": alpha, "grav": grav, "gs": gs,
-	})
+	Fx.fx_ball(self, pos, radius, col, life, grow, alpha, vel, grav, gs, glow)
 
 
 func _spawn_blood(pos: Vector3, killed: bool) -> void:
-	# Code-built blood (no imported art): three overlapping mist puffs with
-	# staggered growth (a single unshaded sphere read as a solid red ball in
-	# the chase cam), a darker core, then a cone of droplets thrown along the
-	# bullet's path and up under real gravity. dir = shooter -> wound, so the
-	# spray leaves away from the player. Radii are ~5x life size: 1 m at 455 m
-	# is only ~15 px in the scope, so a 5 cm drop would be sub-pixel.
-	var dir: Vector3 = (pos - cam.global_position).normalized()
-	var right: Vector3 = dir.cross(Vector3.UP)
-	if right.length() < 0.01:
-		right = Vector3.RIGHT
-	right = right.normalized()
-	var upv: Vector3 = right.cross(dir).normalized()
-	var t_big: float = 0.62 if killed else 0.48
-	_fx_ball(pos, 0.24, Color(0.520, 0.050, 0.040), t_big, 4.0, 0.34, dir * 0.30 + Vector3(0.0, 0.16, 0.0), false, 0.0, 0.0)
-	for i in 3:
-		var off: Vector3 = right * randf_range(-0.14, 0.14) + upv * randf_range(-0.10, 0.22) + dir * randf_range(0.0, 0.16)
-		_fx_ball(pos + off, randf_range(0.15, 0.21), Color(0.400, 0.032, 0.026), t_big * randf_range(0.75, 1.0), 3.4, 0.36, dir * 0.45 + Vector3(0.0, 0.22, 0.0), false, 0.0, 0.0)
-	_fx_ball(pos, 0.10, Color(0.300, 0.020, 0.018), 0.22, 1.8, 0.70, dir * 0.4, false, 0.0, 0.0)
-	var n := 20 if killed else 14
-	for i in n:
-		var spread := Vector3(randf_range(-1.0, 1.0), randf_range(0.0, 1.1), randf_range(-1.0, 1.0))
-		var v: Vector3 = dir * randf_range(1.0, 4.0) + spread * randf_range(0.6, 2.0) + Vector3(0.0, randf_range(0.3, 1.7), 0.0)
-		_fx_ball(pos + dir * 0.05, randf_range(0.045, 0.085), Color(0.44, 0.030, 0.024), randf_range(0.60, 1.05), 0.5, 0.92, v, true, 1.0, 0.0)
+	Fx.spawn_blood(self, pos, killed)
 
 
 func _on_bullet_near_miss(en, pos: Vector3, dist: float) -> void:
@@ -4179,20 +3538,7 @@ func _enemy_shot(en) -> void:
 
 
 func _spawn_marker(pos: Vector3, metal: bool = true) -> void:
-	# Old marker was one yellow glowing ball that sat on the plate for 1.5 s;
-	# from the 1 m chase camera that read as a floating orb. Burst instead:
-	# a quick flash, metal sparks on steel, or a soft tan dust puff on the
-	# earth backstop, all of which age/fade in _process under slow motion.
-	if metal:
-		_fx_ball(pos, 0.045, Color(1.0, 0.88, 0.50), 0.16, 3.6, 0.85, Vector3.ZERO, false, 0.0, 3.5)
-		for i in 16:
-			var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.0, 1.5), randf_range(-1.0, 1.0)).normalized()
-			_fx_ball(pos, 0.012, Color(1.0, 0.76, 0.32), randf_range(0.28, 0.55), 0.55, 1.0, d * randf_range(2.5, 7.5), true, 0.55, 3.0)
-	else:
-		_fx_ball(pos, 0.065, Color(0.60, 0.53, 0.40), 0.22, 3.0, 0.55, Vector3.ZERO, false, 0.0, 0.0)
-		for i in 12:
-			var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.1, 1.4), randf_range(-1.0, 1.0)).normalized()
-			_fx_ball(pos, 0.030, Color(0.46, 0.40, 0.30), randf_range(0.45, 0.80), 2.3, 0.50, d * randf_range(0.8, 2.4), true, 0.18, 0.0)
+	Fx.spawn_marker(self, pos, metal)
 
 
 func _update_hud() -> void:
@@ -4340,368 +3686,4 @@ func reset_range(keep_course: bool = false) -> void:
 # ---------------------------------------------------------------------------
 
 func _run_selftest() -> void:
-	print("SELFTEST start  build=Longshot  engine=%s" % Engine.get_version_info()["string"])
-	var fails := 0
-	for zr in [100.0, 300.0, 600.0]:
-		var ang := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, zr)
-		var r := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang, Vector3.ZERO, zr, 0.0005)
-		print("zero %.0f m: pitch %.6f rad  y@range %.4f m  tof %.3f s" % [zr, ang, r["y"], r["t"]])
-		if abs(float(r["y"])) > 0.02:
-			fails += 1
-
-	var ang300 := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, 300.0)
-	var r600 := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang300, Vector3.ZERO, 600.0, 0.0005)
-	print("zero 300 m at 600 m: y %.3f m (must be below line of sight)" % r600["y"])
-	if float(r600["y"]) > -0.5:
-		fails += 1
-
-	var ang200 := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, 200.0)
-	var r200w := Ballistics.simulate(Ballistics.MUZZLE_SPEED, ang200, Vector3(4.0, 0.0, 0.0), 200.0, 0.0005)
-	print("wind +4 m/s at 200 m: drift x %+.4f m, tof %.3f s" % [r200w["x"], r200w["t"]])
-	if float(r200w["x"]) <= 0.0:
-		fails += 1
-
-	await get_tree().physics_frame
-	await get_tree().process_frame
-	var tgt: Node3D = null
-	for t in targets:
-		if int(t.get_meta("distance")) == 200:
-			tgt = t
-	if tgt == null:
-		print("SELFTEST FAIL: 200 m target missing")
-		fails += 1
-	else:
-		zero_range = 200.0
-		aiming = false
-		var center := tgt.global_position + Vector3(0.0, TARGET_Y, 0.0)
-		var aim_dir := (center - cam.global_position).normalized()
-		yaw = atan2(-aim_dir.x, -aim_dir.z)
-		pitch = asin(clampf(aim_dir.y, -1.0, 1.0))
-		player.rotation.y = yaw
-		cam.rotation.x = pitch
-		await get_tree().process_frame
-		last_hit = {}
-		fire()
-		await get_tree().create_timer(0.9).timeout
-		print("live shot: ", last_report)
-		print("live hit dict: ", last_hit)
-		if str(last_hit.get("zone", "")) != "CHEST":
-			fails += 1
-		if abs(float(last_hit.get("distance", 0.0)) - 200.0) > 1.0:
-			fails += 1
-
-	# Mission map ("Kestrel Valley"): the perch is MISSION_PERCH_H above a flat
-	# valley floor, every hostile stands on that floor, and the sightline from
-	# the eye down to each hostile clears the cliff lip and the spur nose by at
-	# least a metre (measured at 38 samples; the pinch is the lip at z = -3.2).
-	var eye_h := _mission_height(0.0, 0.6) + 1.66
-	print("mission map: perch pad h %.2f, eye %.2f, floor at z -40 %.3f, -155 %.3f, -455 %.3f" % [
-		_mission_height(0.0, 0.6), eye_h, _mission_height(0.0, -40.0), _mission_height(0.0, -155.0), _mission_height(0.0, -455.0),
-	])
-	if _mission_height(0.0, -155.0) > 0.001 or _mission_height(20.0, -170.0) > 0.001:
-		print("SELFTEST FAIL: spur does not reach the valley floor by z = -155")
-		fails += 1
-	if _mission_height(0.0, -455.0) != 0.0 or _mission_height(-26.0, -540.0) != 0.0:
-		print("SELFTEST FAIL: valley floor under the base is not flat at y = 0")
-		fails += 1
-	if _mission_height(0.0, 900.0) < 40.0 or absf(_mission_height(600.0, -455.0)) < 20.0:
-		print("SELFTEST FAIL: mountain mass / valley walls missing")
-		fails += 1
-	for cfg in MISSION_ENEMIES:
-		var ed := float(cfg["dist"])
-		var ex := float(cfg["x"])
-		if absf(_mission_height(ex, -ed)) > 0.001:
-			print("SELFTEST FAIL: hostile at %.0f m is not on the valley floor" % ed)
-			fails += 1
-		var clear_min := 1e9
-		for k in range(1, 39):
-			var zz := -ed * float(k) / 38.0
-			var ly := eye_h + (1.17 - eye_h) * (zz / -ed)
-			var lx := ex * (zz / -ed)
-			clear_min = minf(clear_min, ly - _mission_height(lx, zz))
-		print("mission map: sightline to %.0f m at x %.0f clears terrain by %.2f m" % [ed, ex, clear_min])
-		if clear_min < 1.0:
-			print("SELFTEST FAIL: sightline to %.0f m is blocked or grazes the ground" % ed)
-			fails += 1
-	# The map swap must be reversible: range collider off and base colliders on
-	# while the mission is up, and the shooter back at eye level on the range.
-	_set_mission_map(true)
-	var rl_on := _range_ground_body.collision_layer
-	var bl_on := -1
-	var py_on := player.position.y
-	if _base_solids.size() > 0:
-		bl_on = _base_solids[0].collision_layer
-	_set_mission_map(false)
-	var rl_off := _range_ground_body.collision_layer
-	var bl_off := -1
-	if _base_solids.size() > 0:
-		bl_off = _base_solids[0].collision_layer
-	print("mission map: swap range layer %d->%d, base layer %d->%d, player y %.2f->%.2f, range visible %s, base visible %s" % [
-		rl_on, rl_off, bl_on, bl_off, py_on, player.position.y, str(range_root.visible), str(base_root.visible),
-	])
-	if rl_on != 0 or rl_off != 1 or bl_on != 1 or bl_off != 0:
-		print("SELFTEST FAIL: mission map collision layers not swapped")
-		fails += 1
-	if py_on < MISSION_PERCH_H or absf(player.position.y - 0.05) > 0.01:
-		print("SELFTEST FAIL: mission map did not place and then restore the player")
-		fails += 1
-	if not range_root.visible or base_root.visible:
-		print("SELFTEST FAIL: mission map visibility not restored")
-		fails += 1
-
-	# Live shot from the perch: _mission_begin() bails under test_mode, so it is
-	# called with the flag briefly off. Wind is zeroed (test_mode freezes it) so
-	# the 380 m hostile's chest is the only variable; zero 400 is the nearest
-	# step and lands ~7 cm high at 380 m, still inside the chest box.
-	var ws_save: float = Wind.scale
-	var wind_save: Vector3 = wind
-	Wind.scale = 0.0
-	test_mode = false
-	reset_range(false)
-	_mission_begin()
-	test_mode = true
-	await get_tree().physics_frame
-	await get_tree().process_frame
-	await get_tree().process_frame
-	# --- Infiltration: rear approach, walkable route, arrival ----------------
-	if mission_phase != "climb":
-		print("SELFTEST FAIL: mission did not open in the climb phase (%s)" % mission_phase)
-		fails += 1
-	var climb_d: float = Vector2(player.position.x, player.position.z).distance_to(Vector2(0.0, 0.6))
-	print("mission climb: start (%.1f, %.2f, %.1f) phase %s, %.0f m to the perch, rear flank z %.0f" % [
-		player.position.x, player.position.y, player.position.z, mission_phase, climb_d, player.position.z,
-	])
-	if climb_d < 100.0 or player.position.z < 40.0 or player.position.y > 20.0:
-		print("SELFTEST FAIL: climb start is not at the foot of the rear flank")
-		fails += 1
-	# Walking due north with no steering from the start must pass inside the
-	# arrival circle by a margin: the nearest the line gets to the pad centre is
-	# |CLIMB_START.x|, so it has to be well under CLIMB_ARRIVE_R.
-	if absf(CLIMB_START.x) > CLIMB_ARRIVE_R - 3.0:
-		print("SELFTEST FAIL: straight walk from the start grazes the arrival circle (min %.1f m vs r %.1f)" % [absf(CLIMB_START.x), CLIMB_ARRIVE_R])
-		fails += 1
-	# The route must be walkable: sample the stake trail every 1 m and take the
-	# steepest ground slope along or across it (the character's floor limit is
-	# 45 deg, so anything over 40 is a route that would stall or slide).
-	var max_slope := 0.0
-	var route_len := 0.0
-	for pi in CLIMB_PATH.size() - 1:
-		var pa: Vector2 = CLIMB_PATH[pi]
-		var pb: Vector2 = CLIMB_PATH[pi + 1]
-		var seg: float = pa.distance_to(pb)
-		route_len += seg
-		var pd: Vector2 = (pb - pa) / seg
-		var pn: Vector2 = Vector2(-pd.y, pd.x)
-		var psteps := int(seg)
-		for pk in psteps + 1:
-			var pp: Vector2 = pa + pd * (seg * float(pk) / float(psteps))
-			var sl1: float = absf(_mission_height(pp.x + pd.x * 0.5, pp.y + pd.y * 0.5) - _mission_height(pp.x - pd.x * 0.5, pp.y - pd.y * 0.5))
-			var sl2: float = absf(_mission_height(pp.x + pn.x * 0.5, pp.y + pn.y * 0.5) - _mission_height(pp.x - pn.x * 0.5, pp.y - pn.y * 0.5))
-			max_slope = maxf(max_slope, maxf(sl1, sl2))
-	var climb_rise: float = _mission_height(0.0, 0.6) - _mission_height(CLIMB_START.x, CLIMB_START.z)
-	print("mission route: %.0f m, rise %.1f m, max slope %.1f deg" % [route_len, climb_rise, rad_to_deg(atan(max_slope))])
-	if route_len < 100.0 or climb_rise < 25.0 or rad_to_deg(atan(max_slope)) > 40.0:
-		print("SELFTEST FAIL: rear climb route is too short, too flat or too steep")
-		fails += 1
-	# Arrival still flips to overwatch and snaps the view downrange, and puts the
-	# player on the pad itself so the pad clamp has nothing to do afterwards.
-	mission_climb_time = 83.0
-	player.position = Vector3(2.0, _mission_height(2.0, 6.0) + 0.25, 6.0)
-	_climb_tick(0.05)
-	print("mission arrive: phase %s, yaw %.2f pitch %.2f, pad (%.1f, %.2f, %.1f), climb %.0f s" % [
-		mission_phase, yaw, pitch, player.position.x, player.position.y, player.position.z, mission_climb_time,
-	])
-	if mission_phase != "overwatch" or absf(yaw) > 0.001 or absf(pitch + 0.10) > 0.001 or absf(player.position.z - 3.2) > 0.01:
-		print("SELFTEST FAIL: reaching the pad did not open the overwatch phase")
-		fails += 1
-	var en0 = null
-	for e in mission_enemies:
-		if is_instance_valid(e) and absf(float(e.distance) - 380.0) < 1.0:
-			en0 = e
-	if en0 == null or mission_enemies.size() != 4:
-		print("SELFTEST FAIL: mission did not spawn 4 hostiles (found %d)" % mission_enemies.size())
-		fails += 1
-	else:
-		wind = Vector3.ZERO
-		zero_range = 400.0
-		aiming = false
-		var chest: Vector3 = en0.global_position + Vector3(0.0, 1.17, 0.0)
-		var ad: Vector3 = (chest - cam.global_position).normalized()
-		yaw = atan2(-ad.x, -ad.z)
-		pitch = asin(clampf(ad.y, -1.0, 1.0))
-		player.rotation.y = yaw
-		cam.rotation.x = pitch
-		await get_tree().process_frame
-		last_hit = {}
-		fire()
-		# Poll frame by frame so the blood burst is counted while it is still
-		# alive (the mist lasts 0.42 s, so a single 1.4 s wait would miss it).
-		var t_shot := Time.get_ticks_msec()
-		var blood_peak := 0
-		while Time.get_ticks_msec() - t_shot < 1400:
-			await get_tree().process_frame
-			var red_now := 0
-			for fx in impact_fx:
-				var fmat = fx.get("mat", null)
-				if fmat != null and fmat.albedo_color.r > 0.30 and fmat.albedo_color.g < 0.10:
-					red_now += 1
-			blood_peak = maxi(blood_peak, red_now)
-		print("mission shot: ", last_report)
-		print("mission hit: ", last_hit)
-		if str(last_hit.get("zone", "")) != "CHEST" or absf(float(last_hit.get("distance", 0.0)) - 380.0) > 1.0:
-			print("SELFTEST FAIL: live shot from the perch did not register on the 380 m hostile")
-			fails += 1
-		if mission_score <= 0 or mission_shots != 1:
-			print("SELFTEST FAIL: mission score/shot counter did not move")
-			fails += 1
-		# One body hit wounds, so the figure must still be standing (hp 2).
-		if bool(en0.down):
-			print("SELFTEST FAIL: a single body hit killed a two-hit hostile")
-			fails += 1
-		print("mission blood: red fx peak %d in one frame" % blood_peak)
-		if blood_peak < 10:
-			print("SELFTEST FAIL: no blood burst seen for the 380 m body hit")
-			fails += 1
-		if mission_close != 0:
-			print("SELFTEST FAIL: a direct hit was counted as a near miss (%d)" % mission_close)
-			fails += 1
-		# The wound sent en0 sprinting for cover (_mission_hit -> go_cover).
-		# Put it back on its mark so the near-miss shots below stay deterministic.
-		en0.position = Vector3(-16.0, 0.0, -380.0)
-		en0.cover_going = false
-		en0.in_cover = false
-		en0.rotation.y = 0.0
-		# Near miss 1 — close pass: aim 1.5 m above the chest; the round flies
-		# over the head inside NEAR_PASS_R (2.5 m) and never touches the body.
-		var close_before := mission_close
-		last_hit = {}
-		var over: Vector3 = en0.global_position + Vector3(0.0, 1.17 + 1.5, 0.0)
-		var ao: Vector3 = (over - cam.global_position).normalized()
-		yaw = atan2(-ao.x, -ao.z)
-		pitch = asin(clampf(ao.y, -1.0, 1.0))
-		player.rotation.y = yaw
-		cam.rotation.x = pitch
-		await get_tree().process_frame
-		fire()
-		await get_tree().create_timer(1.4).timeout
-		print("mission near pass: ", last_report, "  |  close %d->%d flinch %.2f alert %.2f" % [close_before, mission_close, float(en0.flinch_t), float(en0.alert_t)])
-		if mission_close <= close_before or float(en0.flinch_t) <= 0.0 or float(en0.alert_t) <= 0.0:
-			print("SELFTEST FAIL: close pass over the 380 m hostile was not detected")
-			fails += 1
-		if bool(last_hit.get("hit", false)):
-			print("SELFTEST FAIL: close-pass shot struck the hostile (should be a miss)")
-			fails += 1
-		# Near miss 2 — round lands beside them: aim at the dirt 3 m to the side
-		# and 3 m short of the feet; wherever it strikes it is within 8 m.
-		var close_before2 := mission_close
-		en0.flinch_t = 0.0
-		en0.alert_t = 0.0
-		last_hit = {}
-		var dirt: Vector3 = en0.global_position + Vector3(3.0, 0.0, 2.6)
-		var ag: Vector3 = (dirt - cam.global_position).normalized()
-		yaw = atan2(-ag.x, -ag.z)
-		pitch = asin(clampf(ag.y, -1.0, 1.0))
-		player.rotation.y = yaw
-		cam.rotation.x = pitch
-		await get_tree().process_frame
-		fire()
-		await get_tree().create_timer(1.4).timeout
-		print("mission near land: ", last_report, "  |  close %d->%d flinch %.2f" % [close_before2, mission_close, float(en0.flinch_t)])
-		if mission_close <= close_before2 or float(en0.flinch_t) <= 0.0:
-			print("SELFTEST FAIL: round landing beside the 380 m hostile was not detected")
-			fails += 1
-		if bool(last_hit.get("hit", false)):
-			print("SELFTEST FAIL: near-land shot struck a hostile (should be a ground strike)")
-			fails += 1
-		# Take cover + return fire: sprint 3.6 m behind the blast wall, hide,
-		# then peek (shoot_now -> muzzle flash) and drop back down. Reset to
-		# the mark first: the near-miss shots above already sent en0 to cover.
-		en0.position = Vector3(-16.0, 0.0, -380.0)
-		en0.cover_going = false
-		en0.in_cover = false
-		en0.go_cover()
-		var t_cover := 0.0
-		var ticks := 0
-		while not bool(en0.in_cover) and ticks < 200:
-			en0.tick(0.05, 0.0)
-			t_cover += 0.05
-			ticks += 1
-		var cov_gap: float = Vector2(en0.position.x - (-12.5), en0.position.z - (-379.15)).length()
-		print("mission cover: in_cover=%s after %.2f s, gap %.2f m, pos (%.2f, %.2f)" % [str(bool(en0.in_cover)), t_cover, cov_gap, float(en0.position.x), float(en0.position.z)])
-		if not bool(en0.in_cover) or cov_gap > 0.15 or t_cover > 2.2:
-			print("SELFTEST FAIL: hostile did not reach cover in a 3.6 m sprint")
-			fails += 1
-		var t_peek := 0.0
-		ticks = 0
-		while not bool(en0.shoot_now) and ticks < 200:
-			en0.tick(0.05, 0.0)
-			t_peek += 0.05
-			ticks += 1
-		var peeked: bool = bool(en0.peeking)
-		var cd_at_peek: float = float(en0.fire_cd)
-		en0.shoot_now = false
-		var flash_before: int = impact_fx.size()
-		if peeked:
-			_enemy_shot(en0)
-		var yellow := 0
-		for i in range(flash_before, impact_fx.size()):
-			var fm = impact_fx[i].get("mat", null)
-			if fm != null and fm.albedo_color.r > 0.9 and fm.albedo_color.g > 0.7 and fm.albedo_color.b < 0.6:
-				yellow += 1
-		print("mission fire: peeked=%s after %.2f s, cooldown %.1f s, muzzle flash fx %d" % [str(peeked), t_peek, cd_at_peek, yellow])
-		if not peeked or cd_at_peek < 2.5 or yellow < 1:
-			print("SELFTEST FAIL: hostile in cover never peeked to fire")
-			fails += 1
-		for k in 40:
-			en0.tick(0.05, 0.0)
-		print("mission peek done: peeking=%s crouch %.2f" % [str(bool(en0.peeking)), float(en0._crouch)])
-		if bool(en0.peeking) or float(en0._crouch) < 1.4:
-			print("SELFTEST FAIL: hostile did not drop back into cover after the peek")
-			fails += 1
-	wind = wind_save
-	Wind.scale = ws_save
-	reset_range(false)
-
-	# Dynamic wind model: smooth, positive, stronger downrange, and exactly the
-	# base wind at t = 0 so the fixed-wind self-test baseline stays unchanged.
-	var w_min := 1e9
-	var w_max := -1e9
-	var w_step := 0.0
-	var wx_min := 1e9
-	var wx_max := -1e9
-	var wz_min := 1e9
-	var wz_max := -1e9
-	for i in 160:
-		var wt := i * 0.5
-		var wv := Wind.vector_at(wt, 0.0)
-		var ws := wv.length()
-		w_min = minf(w_min, ws)
-		w_max = maxf(w_max, ws)
-		w_step = maxf(w_step, absf(Wind.vector_at(wt + 0.1, 0.0).length() - ws))
-		wx_min = minf(wx_min, wv.x)
-		wx_max = maxf(wx_max, wv.x)
-		wz_min = minf(wz_min, wv.z)
-		wz_max = maxf(wz_max, wv.z)
-	var w0 := Wind.deck_vector(0.0)
-	var w_deck5 := Wind.speed_at(5.0, 0.0)
-	var w_800 := Wind.speed_at(5.0, 800.0)
-	print("wind model: t=0 deck %.3f m/s, deck range %.2f..%.2f m/s, max step/0.1s %.3f, 800 m gain x%.2f, cross %+.2f..%+.2f, head %+.2f..%+.2f" % [
-		w0.x, w_min, w_max, w_step, w_800 / w_deck5, wx_min, wx_max, wz_min, wz_max,
-	])
-	if absf(w0.x - Wind.BASE_SPEED) > 0.0001 or w0.y != 0.0 or w0.z != 0.0:
-		fails += 1
-	# Gust range eased 2.0 -> 1.9 m/s with the calmer swell; the crosswind must
-	# reach both signs and the downrange component must swing head and tail,
-	# i.e. the wind no longer only pushes right.
-	if w_min < 1.5 or w_max - w_min < 1.9 or w_step > 0.15:
-		fails += 1
-	if wx_min > -1.0 or wx_max < 1.0 or wz_min > -1.0 or wz_max < 1.0:
-		fails += 1
-	if w_800 <= w_deck5 * 1.3:
-		fails += 1
-	print("selftest wind: %.2f m/s along +X  (trend %s)" % [wind.x, Wind.trend_at(_wind_time)])
-	if wind != Vector3(Wind.BASE_SPEED, 0.0, 0.0):
-		fails += 1
-
-	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
-	get_tree().quit(0 if fails == 0 else 1)
+	await Selftest.new(self).run()
