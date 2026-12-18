@@ -19,6 +19,7 @@ New contributors: see [docs/DEVELOPER.md](docs/DEVELOPER.md) for the file map, f
 - [Play (web build)](#play-web-build)
 - [Controls](#controls)
 - [Ballistics model](#ballistics-model)
+- [Targets and impact damage](#targets-and-impact-damage)
 - [Loadout: rifles, ammunition and suppressor](#loadout-rifles-ammunition-and-suppressor)
 - [Project layout](#project-layout)
 - [Headless self-test (verified with Godot 4.8)](#headless-self-test-verified-with-godot-48)
@@ -100,13 +101,15 @@ zero/drop/drift table stays reproducible.
 | Rifle | Muzzle | Magazine | Notes |
 | --- | --- | --- | --- |
 | KESTREL .308 | 820 m/s | 5 | bolt-action baseline, procedural viewmodel |
-| BADGER .243 | 940 m/s | 5 | bolt-action, flattest trajectory |
-| BRUIN .50 | 850 m/s | 5 | anti-materiel, power 2: body hits kill outright |
+| BADGER .243 | 940 m/s | 4 | bolt-action, flattest trajectory |
+| BRUIN .50 | 850 m/s | 3 | anti-materiel, power 2: body hits kill outright |
 | JACKAL 6.5 | 800 m/s | 10 | semi-auto (0.38 s cycle) |
-| TRAPPER .30 | 720 m/s | 5 | classic, most drop and wind drift |
+| TRAPPER .30 | 720 m/s | 6 | classic, most drop and wind drift |
 
-Each rifle also sets its own drag coefficient (0.0010–0.0013), bolt cycle and
-reload time; the Badger, Bruin, Jackal and Trapper use third-party GLB models
+Each rifle also sets its own drag coefficient (0.0010–0.0013), bolt cycle
+(1.15 / 1.05 / 1.60 / 0.38 / 1.10 s), magazine count and reload choreography
+(`mag`, `top` clip, `break` hinge, `quick` swap, `tube`), and bullet mass
+(3.9–42 g); the Badger, Bruin, Jackal and Trapper use third-party GLB models
 in `assets/guns/` (3dassets.dev Mega Weapon Pack, CC0 1.0 — see Credits), fitted
 by `scripts/gun_skin.gd`.
 
@@ -126,33 +129,84 @@ pick a rifle, `C` cycles ammunition, `X` toggles the suppressor; the boot
 screen's LOADOUT strip does the same and the choice persists in
 `user://longshot.cfg`. The HUD shows it on the `GUN` info line.
 
+## Targets and impact damage
+
+The range runs eight lanes (`100 ply, 200 popper, 300 armor, 400 ply,
+500 popper, 600 concrete, 700 armor, 800 concrete`). Four target kinds differ
+in mass, thickness, armour and what a bullet does to them:
+
+| Kind | Mass | Thickness | Response |
+| --- | --- | --- | --- |
+| Plywood | 5 kg | 60 mm | penetrated; bullet leaves with `exp(-path_m × 4.0)` speed |
+| Steel popper | 9 kg | 40 mm (3 mm steel) | penetrated by normal loads, loses speed fast |
+| Armor plate | 40 kg | 140 mm | holds; light loads leave a blind crater; needs the Bruin / HOLLOW POINT to topple (2200 N·m) |
+| Concrete | 55 kg | 160 mm | holds; heavier topple threshold (3500 N·m) and deeper blind crater |
+
+Impacts are **real geometry, not decals** (`scripts/pierce.gd`): every plate,
+ring and backing plate is a subdivided mesh. A hit clips the grid cells against
+the signed distance of an irregular hole outline (four harmonics stretched
+along the bullet's travel direction, plus tapered radial cracks on wood), so
+the edge is a smooth curve at any zoom; the backing plate is cut 1.5× wider so
+the opening reads as see-through. The exposed thickness is rebuilt as a tube
+ribbon through the plate along the same outline (four ribbed layers on
+plywood, flared on the exit face), blind craters get a closed floor and a
+raised torn lip, and tapered splinter prisms are bent out of the rim. Each hit
+accumulates as its own hole on the plate, and the hole radius scales with
+`cube_root(bullet mass)` and impact speed, so a subsonic round cuts a tighter
+hole than a full-power load of the same rifle.
+
+Hits also spawn distance-scaled impact FX (`scripts/fx.gd`), a predicted-impact
+ring at the aim point (`scripts/predict.gd`) and physics-based bullet
+fragmentation (`scripts/fragments.gd`).
+
 ## Project layout
 
     project.godot
     main.tscn
-    export_presets.cfg        Web export preset (no threads)
-    assets/audio/             shot/impact WAVs + real bolt/reload clipshot / bolt / impact WAVs
+    export_presets.cfg        Web (preset.0) and Windows Desktop (preset.1) presets
+    assets/audio/             shot/impact WAVs + real bolt/reload clips
+    assets/guns/              CC0 GLB rifles for Badger, Bruin, Jackal, Trapper
     scripts/main.gd           world, player, range, input, firing, slow-mo, reset, self-test
     scripts/ballistics.gd     drag/gravity model + zero solver
     scripts/wind.gd           time + downrange dynamic wind model
     scripts/bullet.gd         simulated round + bullet mesh/trail + vapor cone + ray-cast sub-steps
+    scripts/predict.gd        shared look-ahead used by the impact marker and hit-only slow-mo
+    scripts/pierce.gd         mesh-carving impact damage (hole outlines, torn walls, splinters)
+    scripts/fragments.gd      physics-based bullet/plate fragmentation shards
+    scripts/loadout.gd        rifle and ammunition tables shared by main, menu and selftest
+    scripts/gun_skin.gd       fits the GLB rifles onto the first-person viewmodel
+    scripts/menu.gd           title, pause, settings and loadout cards
+    scripts/enemy.gd          Kestrel Valley mission enemies
+    scripts/fx.gd             muzzle smoke, impact dust, distance-scaled effect helpers
     scripts/hud.gd            scope shader mask, readouts, stats strip, buttons
     scripts/reticle.gd        mil-dot scope reticle + hip crosshair + hit-confirm ticks
+    scripts/shaders.gd        procedural shader sources (scope, terrain, weather, foliage)
+    scripts/selftest.gd       headless assertions (run with `-- --selftest`)
+    docs/DEVLOG.md            dated pass notes
+    docs/DEVELOPER.md         architecture, invariants, build/verify recipe
+    docs/BUILD_CHECKLIST.md   ship-build checklist
 
 ## Headless self-test (verified with Godot 4.8)
 
     /opt/data/godot/Godot_v4.8-stable_linux.x86_64 --headless \
       --path /opt/data/godot/longshot -- --selftest
 
-Current output (2026-12-17, after Round 3):
+Current output (2026-12-18, after the impact-damage pass):
 
     zero 100 m: pitch 0.000793 rad  y@range 0.0004 m  tof 0.129 s
     zero 300 m: pitch 0.002771 rad  y@range 0.0015 m  tof 0.434 s
     zero 600 m: pitch 0.007169 rad  y@range 0.0054 m  tof 1.037 s
     zero 300 m at 600 m: y -2.633 m (must be below line of sight)
     wind +4 m/s at 200 m: drift x +0.1159 m, tof 0.273 s
-    live shot: CHEST | 200 m | TOF 0.28 s | DROP 35 cm | DRIFT +12 cm | 655 m/s
-    wind model: t=0 deck 4.000 m/s, deck range 2.20..5.76 m/s, max step/0.1s 0.089, 800 m gain x1.55
+    live shot: CHEST  |  200 m  |  TOF 0.28 s  |  DROP 35 cm  |  DRIFT +12 cm  |  501 m/s  |  PASSED THROUGH
+    wind model: t=0 deck 4.000 m/s, deck range 2.99..5.04 m/s, max step/0.1s 0.028, 800 m gain x1.55, cross -3.66..+4.17, head -4.09..+4.58
+    selftest settings: sens_scale 1.00 steps [0.5, 0.75, 1.0, 1.5], volume 100% 0.00 dB, 60% -4.44 dB, 30% -10.46 dB, 0% -80.00 dB, fullscreen_allowed false
+    selftest loadout: 5 guns, 3 ammo | kestrel 820 m/s drag 0.0011 | subsonic 320 m/s drag 0.0020 | 400 m tof full 0.61 s, sub 1.91 s | power bruin+hp 3
+    selftest loadout: mag counts [5, 4, 3, 10, 6] | reload anims ["mag", "top", "break", "quick", "tube"]
+    selftest loadout: subsonic 800 m zero 153.994 mil, round-trip miss 9.6 cm
+    selftest fragments: steel 9.7 g 12 shards, mass 5.3350 g (of 5.3350 g) | .50 26 shards
+    selftest targets: 4 kinds, masses [5.0, 9.0, 40.0, 55.0] | ply exits 688 m/s, popper exits 580 m/s
+    selftest damage: through-hole cut 1 part(s) | plate tris 16452 -> 15576, core true
     SELFTEST PASS (fails=0)
 
 ## Web export

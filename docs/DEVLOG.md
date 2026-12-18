@@ -566,3 +566,81 @@ the Kestrel keeps its procedural viewmodel). `menu.gd` gained a LOADOUT strip
 (rifle / ammo / suppressor buttons plus an info line, persisted in
 `user://longshot.cfg`), `hud.gd` a `GUN` line, and `selftest.gd` a loadout
 block.
+
+## Menu rebuild, per-rifle reload and settings (2026-12-18)
+
+`scripts/menu.gd` was reworked into two right-hand cards; the settings card
+grew to 612 px tall (top moved up to y = 84, 460 wide) for six rows: wind,
+bullet cam, hit-only slow-mo, fullscreen, master volume, mouse sensitivity. Settings persist in
+`user://longshot.cfg` under the `game/*` keys and emit `setting_changed` so
+`main.gd` applies them live: wind scale, `bullet_cam`, `hit_cam`, fullscreen,
+volume in dB and sensitivity multiplier (steps 0.5× / 0.75× / 1× / 1.5×).
+
+`loadout.gd` now also carries per-rifle `mag`, `bolt`, `reload`, `anim` and
+`mass_g`, so magazine counts are `[5, 4, 3, 10, 6]` for Kestrel / Badger /
+Bruin / Jackal / Trapper. Each rifle plays its own reload choreography
+(`mag` swap, `top` stripper clip, `break` hinge, `quick` swap, `tube` feed)
+and `main.gd` reads the count from the loadout instead of the old global
+`MAG_SIZE`.
+
+## Predict, hit-only slow-mo and fragmentation (2026-12-18)
+
+- `scripts/predict.gd` is a shared 60 Hz look-ahead (`impact(space, origin,
+  dir, speed, wind, drag_k, max_t)`), used both to place the predicted-impact
+  ring marker and to arm the hit-only slow-motion (`hit_cam` setting), so the
+  marker and the bullet simulation can never drift apart. The marker draws as
+  a ring with ticks and a dot, tinted per hit result; the hip-fire crosshair
+  gained the same ring.
+- `scripts/fragments.gd` adds physics-based fragmentation: a burst of shards
+  with air drag and gravity, `MAX_ALIVE 140`, derived from impact energy.
+  Steel converts ~0.55 of the bullet mass; 9.7 g becomes 5.335 g over 12
+  shards and a 42 g .50 over 26 shards.
+- Target kinds now differ (`scripts/main.gd` `TARGET_KIND_DEFS`): plywood 5 kg
+  / 60 mm / penetrable, steel popper 9 kg / 40 mm, armor plate 40 kg / 140 mm
+  steel / holds, concrete 55 kg / 160 mm / holds. Penetration is a speed decay
+  `v_exit = v_in × exp(-path_m × pen_k)`, and a round lodges below `pen_min`.
+  Lanes are `100 ply, 200 popper, 300 armor, 400 ply, 500 popper,
+  600 concrete, 700 armor, 800 concrete`.
+- Impact FX (`scripts/fx.gd`) scales with viewing distance: dust `vs =
+  dist/10`, velocity `vsp = dist/60`, shards `cam_dist/24`, so hits stay
+  visible from 100 to 800 m.
+
+## Real-geometry impact damage (2026-12-18)
+
+Decals were rejected ("There isn't even an actual hole ... just a black
+circle"), so impact damage is now mesh carving in `scripts/pierce.gd`:
+
+- Every plate, score ring and backing plate is a subdivided `MeshInstance3D`
+  with `pk` / `size` / `holes` / `hmul` / `core_mat` metadata. `rebuild()`
+  reconstructs the mesh from the accumulated holes; `add_hit()` appends one
+  hole to every overlapping pierceable part.
+- `make_hole()` builds a shared irregular outline from four harmonics, with
+  amplitude and frequency randomised per hit. The outline is stretched along
+  the bullet's in-plane travel direction (`dir_ang`, from the impact
+  velocity), so the tear is not radially symmetric. Wood additionally gets
+  8 tapered radial crack slits stored as factors of the radius so the 1.5×
+  backing plate scales them.
+- Grid cells are clipped against the signed distance of the hole curve
+  (linear crossing on cell edges, watertight with neighbours) rather than
+  dropped whole, so the edge is a smooth curve at any zoom. Current grid
+  `CELL = 0.011` m, rings `DISC_SEGS = 96` / `DISC_RSTEP = 0.011`, wall tube
+  `WALL_SEGS = 72`.
+- The torn thickness wall is a tube ribbon through the plate along the same
+  outline (four ribbed depth rows on plywood, flared by `spall` on the exit
+  face), tucked 1.2 mm past both faces so no sub-pixel gap shows against the
+  clipped skin. Wall quads are only emitted where a neighbouring cell was
+  actually removed, so plate edges stay clean.
+- Blind craters (armor, concrete) get a closed floor fan at `depth`, a raised
+  torn lip 14 % wide and tapered splinter prisms (triangular, apex outward)
+  bent out of the rim.
+- The backing plate uses `hmul = 1.5` so it is cut 1.5× wider than the skin and
+  the opening reads as see-through. Front faces must be emitted clockwise
+  (`a,c,b / a,d,c` around the +Z normal) or Godot back-face culls them and the
+  target disappears.
+- Hole radius is `0.080 × cube_root(bullet_mass / 9.7)`, further scaled by
+  `clamp(speed / 820, 0.70, 1.25)` so a subsonic round cuts a tighter hole.
+- Selftest damage block: `through-hole cut 1 part(s) | plate tris 16452 ->
+  15576, core true` (22 mm grid baseline was `4356 -> 4056`).
+
+The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
+13 commits from `b836feb` to `5dd2aba` were pushed to GitHub on 2026-12-18.
