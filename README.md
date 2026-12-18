@@ -307,13 +307,22 @@ Windows (issues #1, #3, #4).
 | --- | --- | --- | --- |
 | `bolt_cycle.wav` — *Mosin Nagant Bolt Action Cycle* | <https://freesound.org/people/Zott820/sounds/370345/> (Freesound 370345) | Zott820 | CC0 / public domain |
 | `reload_cycle.wav` — *Bolt Action Rifle Reload* | <https://freesound.org/people/AugustSandberg/sounds/508747/> (Freesound 508747) | AugustSandberg | CC0 / public domain |
+| `shot_1911.wav` — single shot cut from *kimber 1911 shooting.mp3* | <https://freesound.org/people/cheesepuff/sounds/112073/> (Freesound 112073) | cheesepuff | CC0 / public domain |
+| `shot_revolver.wav` — single shot cut from *357 Magnum Revolver Gunshot* | <https://freesound.org/people/Shark_Anthony/sounds/683186/> (Freesound 683186) | Shark_Anthony | CC0 / public domain |
+| `reload_1911.wav` — magazine drop and slide close cut from *Browning Hi-Power handgun being reloaded while empty* | <https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674569/> (Freesound 674569) | serøutōnin--deprivə'd | CC0 / public domain |
+| `reload_revolver.wav` — *Clean Revolver Reload* (prop revolver) | <https://freesound.org/people/Dredile/sounds/177863/> (Freesound 177863) | Dredile | CC0 / public domain |
 
 ### Gun models
 
 The Badger, Bruin, Jackal and Trapper viewmodels are four GLB models
 (`wood_sniper.glb`, `anti_materiel.glb`, `dmr_semi_auto.glb`, `wood_stock.glb`)
 from the **Mega Weapon Pack** on <https://3dassets.dev/packs/mega-weapon-pack>
-(asset ids 33450, 33453, 33331, 33322), released **CC0 1.0 Universal**
+(asset ids 33450, 33453, 33331, 33322); the two loadout-screen sidearms
+(`pistol_1911.glb`, `revolver_357.glb`, the pack's *Target Pistol* and
+*Magnum Revolver*, ids 33291 and 33297) come from the same pack. Both were
+re-saved with `@gltf-transform/cli dequantize` because the download ships
+`KHR_mesh_quantization`, which Godot 4.8's glTF importer rejects. The pack is
+released **CC0 1.0 Universal**
 (<https://3dassets.dev/license>: "every asset here is released under CC0 1.0
 Universal... No payment, permission request or attribution is required"),
 retrieved 2026-12-18. The asset metadata marks them as AI-generated, so a

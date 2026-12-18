@@ -68,6 +68,12 @@ var _main_lo_name: Label
 var _preview_vp: SubViewport
 var _preview_pivot: Node3D
 var _preview_key := ""
+# Second turntable beside the rifle: the selected sidearm's imported GLB, so
+# the 1911 and the revolver are shown as models rather than name-only buttons.
+var _preview_vp2: SubViewport
+var _preview_pivot2: Node3D
+var _preview_key2 := ""
+var _lo_side_name: Label
 var _preview_t := 0.0
 const AMMO_DESC := {
 	"match": "Full velocity, lowest drag. The accurate long-range default.",
@@ -565,6 +571,8 @@ func _show_screen(which: String) -> void:
 	_loadout_root.visible = which == "loadout"
 	if _preview_vp != null:
 		_preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if which == "loadout" else SubViewport.UPDATE_DISABLED
+	if _preview_vp2 != null:
+		_preview_vp2.render_target_update_mode = SubViewport.UPDATE_ALWAYS if which == "loadout" else SubViewport.UPDATE_DISABLED
 	if which == "settings":
 		_refresh_setting_labels()
 	elif which == "main":
@@ -624,6 +632,9 @@ func _refresh_loadout_labels() -> void:
 		_set_selected(_lo_side_btns[i], i == si)
 	if _lo_side_desc != null:
 		_lo_side_desc.text = str(LoadoutScript.SIDEARMS[si].get("note", ""))
+	if _lo_side_name != null:
+		_lo_side_name.text = str(LoadoutScript.SIDEARMS[si]["name"])
+	_update_side_preview(LoadoutScript.SIDEARMS[si])
 	_lo_name.text = str(g["name"])
 	_lo_note.text = str(g["note"])
 	_lo_ammo_desc.text = str(AMMO_DESC.get(str(a["id"]), ""))
@@ -750,48 +761,21 @@ func _build_loadout(p: Control) -> void:
 	done.pressed.connect(func(): _show_screen(_lo_return))
 	p.add_child(done)
 
-	# Preview card with the rifle name over it.
+	# Preview card: rifle on the left, sidearm on the right, each on its own
+	# turntable in its own SubViewport.
 	var pv := _card(p, Vector2(390, 112), Vector2(830, 300))
-	var svc := SubViewportContainer.new()
-	svc.position = Vector2(2, 2)
-	svc.size = Vector2(826, 296)
-	svc.stretch = true
-	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	pv.add_child(svc)
-	_preview_vp = SubViewport.new()
-	_preview_vp.own_world_3d = true
-	_preview_vp.transparent_bg = true
-	_preview_vp.msaa_3d = Viewport.MSAA_4X
-	_preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
-	svc.add_child(_preview_vp)
-	var we := WorldEnvironment.new()
-	var env := Environment.new()
-	env.background_mode = Environment.BG_CLEAR_COLOR
-	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color(0.62, 0.64, 0.68)
-	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	we.environment = env
-	_preview_vp.add_child(we)
-	var key := DirectionalLight3D.new()
-	key.rotation_degrees = Vector3(-38.0, 30.0, 0.0)
-	key.light_color = Color(1.0, 0.94, 0.84)
-	key.light_energy = 1.7
-	_preview_vp.add_child(key)
-	var rim := DirectionalLight3D.new()
-	rim.rotation_degrees = Vector3(-15.0, 200.0, 0.0)
-	rim.light_color = Color(0.70, 0.80, 1.0)
-	rim.light_energy = 0.9
-	_preview_vp.add_child(rim)
-	var cam := Camera3D.new()
-	cam.fov = 30.0
-	cam.position = Vector3(0.0, 0.06, 1.0)
-	cam.rotation_degrees = Vector3(-3.0, 0.0, 0.0)
-	_preview_vp.add_child(cam)
-	_preview_pivot = Node3D.new()
-	_preview_vp.add_child(_preview_pivot)
+	var p1: Array = _new_preview_turntable(pv, Vector2(2, 2), Vector2(566, 296))
+	_preview_vp = p1[0]
+	_preview_pivot = p1[1]
+	var p2: Array = _new_preview_turntable(pv, Vector2(570, 2), Vector2(258, 296))
+	_preview_vp2 = p2[0]
+	_preview_pivot2 = p2[1]
 	_lo_name = _label(pv, Vector2(24, 14), "", 30, Color(0.97, 0.94, 0.84))
 	_lo_note = _label(pv, Vector2(24, 260), "", 15, Color(0.80, 0.85, 0.84))
+	# Kept to the rifle pane's width so it never runs under the sidearm view.
+	_lo_note.size = Vector2(520, 24)
+	_lo_note.clip_text = true
+	_lo_side_name = _label(pv, Vector2(590, 14), "", 18, Color(0.88, 0.80, 0.60))
 
 	# Stats card.
 	var st := _card(p, Vector2(390, 428), Vector2(400, 270))
@@ -853,6 +837,69 @@ func _build_loadout(p: Control) -> void:
 	supp_note.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 
 
+func _new_preview_turntable(parent: Control, pos: Vector2, sz: Vector2) -> Array:
+	# Shared rig for both preview panes: own world, transparent background, a
+	# warm key and cool rim light, a 30 degree camera 1 m back and a pivot the
+	# model is fitted into. Returns [SubViewport, pivot].
+	var svc := SubViewportContainer.new()
+	svc.position = pos
+	svc.size = sz
+	svc.stretch = true
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	parent.add_child(svc)
+	var vp := SubViewport.new()
+	vp.own_world_3d = true
+	vp.transparent_bg = true
+	vp.msaa_3d = Viewport.MSAA_4X
+	vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	svc.add_child(vp)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.62, 0.64, 0.68)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = env
+	vp.add_child(we)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-38.0, 30.0, 0.0)
+	key.light_color = Color(1.0, 0.94, 0.84)
+	key.light_energy = 1.7
+	vp.add_child(key)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-15.0, 200.0, 0.0)
+	rim.light_color = Color(0.70, 0.80, 1.0)
+	rim.light_energy = 0.9
+	vp.add_child(rim)
+	var cam := Camera3D.new()
+	cam.fov = 30.0
+	cam.position = Vector3(0.0, 0.06, 1.0)
+	cam.rotation_degrees = Vector3(-3.0, 0.0, 0.0)
+	vp.add_child(cam)
+	var pivot := Node3D.new()
+	vp.add_child(pivot)
+	return [vp, pivot]
+
+
+func _update_side_preview(sd: Dictionary) -> void:
+	# Sidearm GLB, fitted by GunSkin to 0.40 m: a 1 m fit would push the muzzle
+	# out of the narrower pane.
+	if _preview_pivot2 == null or _preview_key2 == str(sd["id"]):
+		return
+	_preview_key2 = str(sd["id"])
+	for c in _preview_pivot2.get_children():
+		c.queue_free()
+	_preview_pivot2.rotation = Vector3.ZERO
+	if str(sd.get("model", "")) == "":
+		return
+	var content := Node3D.new()
+	_preview_pivot2.add_child(content)
+	var gs = load("res://scripts/gun_skin.gd").new()
+	content.add_child(gs)
+	gs.build(str(sd["model"]), 0.40, Vector3.ZERO)
+
+
 func _update_preview(g: Dictionary) -> void:
 	# Rebuild the preview rifle only when the gun changes. GLB rifles reuse
 	# GunSkin's fit; the procedural Kestrel is copied from the live viewmodel's
@@ -902,6 +949,10 @@ func _process(delta: float) -> void:
 	# Slow turntable around a side-on view (muzzle to the right).
 	_preview_t += delta
 	_preview_pivot.rotation = Vector3(0.10 * sin(_preview_t * 0.45), -PI * 0.5 + 0.55 * sin(_preview_t * 0.35), 0.0)
+	if _preview_pivot2 != null:
+		# Half a cycle out of phase with the rifle so the two never look bolted
+		# to the same turntable.
+		_preview_pivot2.rotation = Vector3(0.10 * sin((_preview_t + 1.6) * 0.45), -PI * 0.5 + 0.55 * sin((_preview_t + 1.6) * 0.35), 0.0)
 
 
 func _cycle_wind() -> void:

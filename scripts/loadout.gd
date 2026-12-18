@@ -85,9 +85,11 @@ const SCOPE_APPARENT_FOV := 36.0
 const SIDEARMS := [
 	{"id": "1911", "name": "1911 .45", "muzzle": 253.0, "drag_k": 0.0042,
 	 "mag": 8, "bolt": 0.15, "reload": 1.5, "power": 1, "mass_g": 14.9, "spare": 24,
+	 "model": "res://assets/guns/pistol_1911.glb",
 	 "note": "8-round .45 semi-auto: fast to draw and fire, drops off past 50 m"},
 	{"id": "revolver", "name": "REVOLVER .357", "muzzle": 400.0, "drag_k": 0.0034,
 	 "mag": 6, "bolt": 0.42, "reload": 2.4, "power": 2, "mass_g": 11.2, "spare": 18,
+	 "model": "res://assets/guns/revolver_357.glb",
 	 "note": "6-round .357: slow hammer, one chamber per shot, body hits drop"},
 ]
 const SIDE_AMMO := {"id": "ball", "name": "BALL", "vel": 1.0, "drag": 1.0, "power": 1, "speed": 0.0, "life": 12.0, "dry": false, "frag": 1.0}

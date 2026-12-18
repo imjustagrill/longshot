@@ -188,6 +188,12 @@ var sfx_impact_steel: AudioStreamPlayer
 var sfx_impact_dirt: AudioStreamPlayer
 var sfx_impact_wood: AudioStreamPlayer
 var sfx_impact_rock: AudioStreamPlayer
+# Sidearm recordings (Freesound CC0, see README Credits): one shot clip per
+# gun plus one reload clip each, so the 1911 and the .357 never share a sound.
+var sfx_side_1911: AudioStreamPlayer
+var sfx_side_rev: AudioStreamPlayer
+var sfx_reload_1911: AudioStreamPlayer
+var sfx_reload_rev: AudioStreamPlayer
 # Start looking a touch to the right so the 100 m lane is in frame on load.
 var yaw := -0.0593
 var pitch := -0.0045  # start with the 100 m aiming disc, not its head, on the crosshair
@@ -2990,6 +2996,11 @@ func _side_reload() -> void:
 	side_reload_n = want
 	side_reloading = true
 	side_timer = float(side_def["reload"])
+	if not test_mode:
+		var rp: AudioStreamPlayer = sfx_reload_1911 if str(side_def["id"]) == "1911" else sfx_reload_rev
+		if rp != null:
+			rp.pitch_scale = 0.98 + randf() * 0.04
+			rp.play()
 	last_report = "RELOADING  |  %s" % str(side_def["name"])
 	_update_hud()
 
@@ -3016,11 +3027,12 @@ func _fire_sidearm() -> void:
 		# No suppressor path on a sidearm: every shot is a full loud report.
 		_mission_alert("shot_loud", player.position, null)
 	if not test_mode:
-		if sfx_shot != null:
-			# There is no pistol recording: a tightened, pitched-up report
-			# reads as a handgun crack instead of the rifle boom.
-			sfx_shot.pitch_scale = 1.55 + randf() * 0.08
-			sfx_shot.play()
+		# Own recording per sidearm: the 1911 crack and the .357 boom are
+		# different files, not the rifle shot pitched.
+		var sp: AudioStreamPlayer = sfx_side_1911 if str(side_def["id"]) == "1911" else sfx_side_rev
+		if sp != null:
+			sp.pitch_scale = 0.97 + randf() * 0.06
+			sp.play()
 		if side_flash != null:
 			side_flash.rotation.z = randf_range(0.0, TAU)
 			side_flash.scale = Vector3.ONE * randf_range(0.78, 1.0)
@@ -3704,6 +3716,19 @@ func _setup_audio() -> void:
 	sfx_impact_dirt = _audio_player("res://assets/audio/impact_dirt.wav", -10.0)
 	sfx_impact_wood = _audio_player("res://assets/audio/impact_wood.wav", -9.0)
 	sfx_impact_rock = _audio_player("res://assets/audio/impact_rock.wav", -8.0)
+	# Single .45 ACP shot cut from a real Kimber 1911 range recording (Freesound
+	# #112073, cheesepuff, CC0); 0.90 s incl. tail. RMS 0.096 vs the rifle's
+	# 0.062, so -3 dB lands the pistol slightly under the rifle boom.
+	sfx_side_1911 = _audio_player("res://assets/audio/shot_1911.wav", -3.0)
+	# Single shot from a real .357 magnum revolver (Freesound #683186,
+	# Shark_Anthony, CC0), 0.60 s. Heavier report than the 1911, so -2 dB.
+	sfx_side_rev = _audio_player("res://assets/audio/shot_revolver.wav", -2.0)
+	# Magazine seat + slide drop, cut from a pistol reloaded while empty
+	# (Freesound #674569, CC0), 1.39 s against the 1.5 s reload timer.
+	sfx_reload_1911 = _audio_player("res://assets/audio/reload_1911.wav", -8.0)
+	# Cylinder-out, brass, cylinder-shut from a prop revolver (Freesound
+	# #177863, Dredile, CC0), 2.40 s against the 2.4 s reload timer.
+	sfx_reload_rev = _audio_player("res://assets/audio/reload_revolver.wav", -5.0)
 	# Procedural (props.gd), no new asset files: ricochet whine, glass break.
 	sfx_ricochet = AudioStreamPlayer.new()
 	sfx_ricochet.stream = Props.make_whine()
