@@ -195,10 +195,12 @@ var _course_done := false
 # a hostile that hears a crack or sees a buddy go down sprints there (3-5 m,
 # to the right of its mark), crouches out of sight, and peeks up to return fire.
 const MISSION_ENEMIES := [
-	{"dist": 380.0, "x": -16.0, "span": 0.0, "speed": 0.0, "phase": 0.0, "cover": Vector3(-12.5, 0.0, -379.15)},
-	{"dist": 455.0, "x": 18.0, "span": 3.6, "speed": 0.30, "phase": 0.4, "cover": Vector3(21.5, 0.0, -454.15)},
-	{"dist": 540.0, "x": -26.0, "span": 3.2, "speed": 0.26, "phase": 1.9, "cover": Vector3(-22.5, 0.0, -539.15)},
-	{"dist": 625.0, "x": 14.0, "span": 4.0, "speed": 0.34, "phase": 3.1, "cover": Vector3(17.5, 0.0, -624.15)},
+# "cover2" (2026-12-18 AI rewrite): a second emplacement 4 m to the LEFT of
+# the mark, so a hostile in combat can relocate across ~7.5 m of open ground.
+	{"dist": 380.0, "x": -16.0, "span": 0.0, "speed": 0.0, "phase": 0.0, "cover": Vector3(-12.5, 0.0, -379.15), "cover2": Vector3(-20.0, 0.0, -379.15)},
+	{"dist": 455.0, "x": 18.0, "span": 3.6, "speed": 0.30, "phase": 0.4, "cover": Vector3(21.5, 0.0, -454.15), "cover2": Vector3(14.0, 0.0, -454.15)},
+	{"dist": 540.0, "x": -26.0, "span": 3.2, "speed": 0.26, "phase": 1.9, "cover": Vector3(-22.5, 0.0, -539.15), "cover2": Vector3(-30.0, 0.0, -539.15)},
+	{"dist": 625.0, "x": 14.0, "span": 4.0, "speed": 0.34, "phase": 3.1, "cover": Vector3(17.5, 0.0, -624.15), "cover2": Vector3(10.0, 0.0, -624.15)},
 ]
 # Concrete blast walls, 1.45 m tall + a 0.06 m cap, 3.0 m wide, thrown up 3.5 m
 # to the RIGHT of each hostile's mark (z = -dist + 1.5). From the 46.4 m perch
@@ -213,6 +215,12 @@ const MISSION_WALLS := [
 	Vector3(21.5, 0.725, -453.5),
 	Vector3(-22.5, 0.725, -538.5),
 	Vector3(17.5, 0.725, -623.5),
+	# Left-hand emplacements for "cover2" (z offset matches, 1.5 m short of
+	# the mark, so the standing silhouette on the mark is still clear).
+	Vector3(-20.0, 0.725, -378.5),
+	Vector3(14.0, 0.725, -453.5),
+	Vector3(-30.0, 0.725, -538.5),
+	Vector3(10.0, 0.725, -623.5),
 ]
 # Mountain map for the mission: the shooter lies on a rock pad at the lip of
 # a spur MISSION_PERCH_H above the valley floor and fires down into a walled
@@ -2925,8 +2933,10 @@ func _mission_begin() -> void:
 		en.patrol_speed = float(cfg["speed"])
 		en.patrol_phase = float(cfg["phase"])
 		en.cover_pos = cfg["cover"]
+		en.cover_alt = cfg.get("cover2", Vector3.ZERO)
 		add_child(en)
 		en.position = Vector3(float(cfg["x"]), 0.0, -float(cfg["dist"]))
+		en.home = en.position
 		mission_enemies.append(en)
 	last_report = "INFILTRATION  |  CLIMB THE REAR FLANK TO THE PERCH  |  %d m" % int(round(Vector2(player.position.x, player.position.z).distance_to(Vector2(0.0, 0.6))))
 	_update_hud()
@@ -2965,14 +2975,12 @@ func _mission_hit(col, pos: Vector3, shot_time: float, drop_cm: float, drift_cm:
 	]
 	shots_hit += 1
 	last_hit_summary = "%s %.0f m" % [zone, d]
-	# Everyone still standing has heard the shot: crouch, quicken, break for
-	# the wall. A wounded survivor goes to ground behind its own wall too.
+	# A wounded survivor goes to ground. The others react by distance via
+	# _mission_alert (was: every hostile in the base alerted and ran for cover
+	# on one hit - user: "the entire base is alerted").
 	if not killed:
 		en.go_cover()
-	for other in mission_enemies:
-		if is_instance_valid(other) and other != en and not other.down:
-			other.alert(5.0)
-			other.go_cover()
+	_mission_alert("hit", en.global_position, en)
 	if not test_mode and hud != null and hud.reticle != null:
 		hud.reticle.hit_t = 0.34
 		if zone == "HEAD":
@@ -3148,6 +3156,11 @@ func _process(delta: float) -> void:
 				if en.shoot_now and not bool(en.down):
 					en.shoot_now = false
 					_enemy_shot(en)
+				# A soldier who went to combat calls it out to the others.
+				if en.shout_now:
+					en.shout_now = false
+					if not bool(en.down):
+						_mission_alert("shout", en.global_position, en)
 		if _mission_wait > 0.0:
 			_mission_wait = maxf(0.0, _mission_wait - delta)
 			if _mission_wait <= 0.0:
@@ -3540,6 +3553,10 @@ func fire() -> void:
 	if mission_active:
 		_mission_shot_pending = true
 		mission_shots += 1
+		# The report reaches each hostile at 343 m/s; a suppressor and/or
+		# subsonic ammo makes it much quieter (see _mission_alert).
+		var loud := 2 - int(supp_on) - int(bool(ammo_def["dry"]))
+		_mission_alert(["shot_quiet", "shot_muffled", "shot_loud"][loud], player.position, null)
 	if not test_mode:
 		# Suppressed or subsonic rounds use the muffled report; semi-auto guns
 		# cycle without the bolt clip.
@@ -4008,17 +4025,12 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 		if mission_active and _mission_shot_pending:
 			mission_misses += 1
 			_mission_shot_pending = false
-			# A round into the dirt still carries a crack: survivors duck.
-			for other in mission_enemies:
-				if is_instance_valid(other) and not other.down:
-					other.alert(5.0)
-			# A round that lands within NEAR_LAND_R of a soldier's feet is
-			# detected as well, even when it never passed within NEAR_PASS_R.
+			# Soldiers near the strike react by distance (_mission_alert);
+			# one inside NEAR_LAND_R flinches and counts as a close call.
+			_mission_alert("impact", pos, null)
 			for other in mission_enemies:
 				if is_instance_valid(other) and not other.down:
 					if pos.distance_to(other.global_position) <= NEAR_LAND_R:
-						other.flinch(1.2)
-						other.go_cover()
 						if not _shot_close_call:
 							_shot_close_call = true
 							mission_close += 1
@@ -4078,11 +4090,57 @@ func _on_bullet_near_miss(en, pos: Vector3, dist: float) -> void:
 	# The crack of a supersonic round inside NEAR_PASS_R: dive now, then hold
 	# the alert crouch so the silhouette stays small for the next shot.
 	en.flinch(1.1)
-	en.alert(5.0)
 	en.go_cover()
+	_mission_alert("crack", en.global_position, en)
 	if not _shot_close_call:
 		_shot_close_call = true
 		mission_close += 1
+
+
+## Per-soldier reaction to an event at `pos` (AI rewrite 2026-12-18). Sounds
+## travel at 343 m/s; reaction time is added in enemy.stimulus(). Shot reports
+## are capped at "suspicious" (0.6 < 0.7 combat): only close evidence starts a
+## firefight. Enemy spacing is ~80-90 m, so one kill makes the neighbours stop
+## and look around (heads up, often stepping out), not dive for cover.
+func _mission_alert(kind: String, pos: Vector3, src = null) -> void:
+	for en in mission_enemies:
+		if not is_instance_valid(en) or bool(en.down) or en == src:
+			continue
+		var d: float = Vector2(en.global_position.x - pos.x, en.global_position.z - pos.z).length()
+		var snd: float = d / BulletScript.SOUND_SPEED
+		match kind:
+			"shot_loud":
+				en.stimulus(0.35, 0.6, pos, snd)
+				# Already looking around: 25 % chance to spot the flash/dust.
+				if float(en.awareness) >= 0.3 and randf() < 0.25:
+					en.stimulus(0.5, 1.0, pos, snd + 0.6)
+			"shot_muffled":
+				en.stimulus(0.12, 0.45, pos, snd)
+			"shot_quiet":
+				en.stimulus(0.03, 0.2, pos, snd)
+			"impact":
+				if d <= NEAR_LAND_R:
+					en.flinch(1.2)
+					en.stimulus(1.0, 1.5, player.position, 0.0)
+				elif d <= 25.0:
+					en.stimulus(0.5, 1.0, pos, snd, true)
+				elif d <= 60.0:
+					en.stimulus(0.2, 0.6, pos, snd, true)
+			"hit":
+				if d <= 30.0:
+					en.stimulus(1.0, 1.5, pos, 0.2)
+				elif d <= 110.0:
+					en.stimulus(0.45, 0.9, pos, 0.3, true)
+				else:
+					en.stimulus(0.15, 0.5, pos, snd)
+			"crack":
+				if d <= 25.0:
+					en.stimulus(0.5, 1.0, pos, snd)
+			"shout":
+				if d <= 40.0:
+					en.stimulus(0.8, 1.0, pos, snd)
+				elif d <= 130.0:
+					en.stimulus(0.3, 0.65, pos, snd)
 
 
 func _enemy_shot(en) -> void:

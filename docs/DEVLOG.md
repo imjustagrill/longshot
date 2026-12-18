@@ -721,3 +721,10 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 
 ## Ground ricochet fix (2026-12-18)
 - User: "bullet bounces on the ground like a ball". Dirt skip threshold 7 -> 3 deg, one skip max, no rebound, keeps 35% speed; water 6 deg. Skipped rounds are hidden (no tracer/cone); you see the second dust puff only.
+
+## Enemy AI + model rewrite (2026-12-18)
+- User: one shot alerted the whole base, everyone hid, heads up too briefly.
+- Per-soldier awareness (calm / suspicious / combat / search) fed by stimuli with sound delay (343 m/s) + per-soldier reaction time. Shot reports cap at suspicious; combat only from close evidence (impact <25 m, crack, wound, buddy dropping <30 m, shout <40 m). Suppressor/subsonic = quieter.
+- Peeks 2.4-3.8 s (was 1.25 s), 1-2 shots; relocate between two sandbag emplacements; awareness decays (search then back to patrol).
+- Articulated soldier: knees bend for crouch/walk, rifle carry->aim, head scans, helmet or boonie, packs/radio, 4 uniform tints, varied death falls.
+- Probe: headshot at 380 m -> others suspicious (heads up), 0 in combat, calm again ~30 s.

@@ -261,12 +261,19 @@ func run() -> void:
 		if host.mission_close != 0:
 			print("SELFTEST FAIL: a direct hit was counted as a near miss (%d)" % host.mission_close)
 			fails += 1
+		# AI rewrite: one hit must not send the whole base into combat. The
+		# 455-625 m hostiles are 80-250 m from en0 and may only turn suspicious.
+		var combat_others := 0
+		for e in host.mission_enemies:
+			if e != en0 and str(e.state) == "combat":
+				combat_others += 1
+		print("mission alert spread: %d other hostiles in combat after one hit" % combat_others)
+		if combat_others > 0:
+			print("SELFTEST FAIL: one hit put distant hostiles into combat")
+			fails += 1
 		# The wound sent en0 sprinting for cover (_mission_hit -> go_cover).
 		# Put it back on its mark so the near-miss shots below stay deterministic.
-		en0.position = Vector3(-16.0, 0.0, -380.0)
-		en0.cover_going = false
-		en0.in_cover = false
-		en0.rotation.y = 0.0
+		en0.reset_to_mark()
 		# Near miss 1 — close pass: aim 1.5 m above the chest; the round flies
 		# over the head inside NEAR_PASS_R (2.5 m) and never touches the body.
 		var close_before: int = host.mission_close
@@ -280,8 +287,8 @@ func run() -> void:
 		await host.get_tree().process_frame
 		host.fire()
 		await host.get_tree().create_timer(1.4).timeout
-		print("mission near pass: ", host.last_report, "  |  close %d->%d flinch %.2f alert %.2f" % [close_before, host.mission_close, float(en0.flinch_t), float(en0.alert_t)])
-		if host.mission_close <= close_before or float(en0.flinch_t) <= 0.0 or float(en0.alert_t) <= 0.0:
+		print("mission near pass: ", host.last_report, "  |  close %d->%d flinch %.2f aware %.2f" % [close_before, host.mission_close, float(en0.flinch_t), float(en0.awareness)])
+		if host.mission_close <= close_before or float(en0.flinch_t) <= 0.0 or float(en0.awareness) < 0.7:
 			print("SELFTEST FAIL: close pass over the 380 m hostile was not detected")
 			fails += 1
 		if bool(host.last_hit.get("hit", false)):
@@ -290,8 +297,7 @@ func run() -> void:
 		# Near miss 2 — round lands beside them: aim at the dirt 3 m to the side
 		# and 3 m short of the feet; wherever it strikes it is within 8 m.
 		var close_before2: int = host.mission_close
-		en0.flinch_t = 0.0
-		en0.alert_t = 0.0
+		en0.reset_to_mark()
 		host.last_hit = {}
 		var dirt: Vector3 = en0.global_position + Vector3(3.0, 0.0, 2.6)
 		var ag: Vector3 = (dirt - host.cam.global_position).normalized()
@@ -312,9 +318,7 @@ func run() -> void:
 		# Take cover + return fire: sprint 3.6 m behind the blast wall, hide,
 		# then peek (shoot_now -> muzzle flash) and drop back down. Reset to
 		# the mark first: the near-miss shots above already sent en0 to cover.
-		en0.position = Vector3(-16.0, 0.0, -380.0)
-		en0.cover_going = false
-		en0.in_cover = false
+		en0.reset_to_mark()
 		en0.go_cover()
 		var t_cover := 0.0
 		var ticks := 0
@@ -334,7 +338,6 @@ func run() -> void:
 			t_peek += 0.05
 			ticks += 1
 		var peeked: bool = bool(en0.peeking)
-		var cd_at_peek: float = float(en0.fire_cd)
 		en0.shoot_now = false
 		var flash_before: int = host.impact_fx.size()
 		if peeked:
@@ -344,14 +347,22 @@ func run() -> void:
 			var fm = host.impact_fx[i].get("mat", null)
 			if fm != null and fm.albedo_color.r > 0.9 and fm.albedo_color.g > 0.7 and fm.albedo_color.b < 0.6:
 				yellow += 1
-		print("mission fire: peeked=%s after %.2f s, cooldown %.1f s, muzzle flash fx %d" % [str(peeked), t_peek, cd_at_peek, yellow])
-		if not peeked or cd_at_peek < 2.5 or yellow < 1:
+		print("mission fire: peeked=%s after %.2f s, muzzle flash fx %d" % [str(peeked), t_peek, yellow])
+		if not peeked or yellow < 1:
 			print("SELFTEST FAIL: hostile in cover never peeked to fire")
 			fails += 1
-		for k in 40:
+		# The head must stay up long enough to take the shot (user: "their
+		# heads aren't out long enough"; old peek was 1.25 s in total).
+		var up_t := t_peek * 0.0
+		ticks = 0
+		while bool(en0.peeking) and ticks < 200:
 			en0.tick(0.05, 0.0)
-		print("mission peek done: peeking=%s crouch %.2f" % [str(bool(en0.peeking)), float(en0._crouch)])
-		if bool(en0.peeking) or float(en0._crouch) < 1.4:
+			up_t += 0.05
+			ticks += 1
+		for k in 10:
+			en0.tick(0.05, 0.0)
+		print("mission peek done: up %.2f s after the shot, peeking=%s crouch %.2f" % [up_t, str(bool(en0.peeking)), float(en0._crouch)])
+		if bool(en0.peeking) or float(en0._crouch) < 1.4 or up_t < 0.8:
 			print("SELFTEST FAIL: hostile did not drop back into cover after the peek")
 			fails += 1
 	host.wind = wind_save
