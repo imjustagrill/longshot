@@ -27,14 +27,16 @@ var marker_clamped := false
 func _draw_marker(p: Vector2, alpha: float = 1.0) -> void:
 	var dark := Color(0.0, 0.0, 0.0, 0.62 * alpha)
 	var col: Color = Color(1.0, 0.80, 0.36, 0.96 * alpha) if marker_hit else Color(0.96, 0.97, 0.95, 0.90 * alpha)
-	draw_arc(p, 6.2, 0.0, TAU, 24, dark, 4.2, true)
-	draw_arc(p, 6.2, 0.0, TAU, 24, col, 1.8, true)
+	# 4.8 px ring / 7-10.4 px ticks (was 6.2 / 9-13.5): the icon read a little
+	# chunky over the plate at 100 m, so it is ~22% smaller.
+	draw_arc(p, 4.8, 0.0, TAU, 24, dark, 3.6, true)
+	draw_arc(p, 4.8, 0.0, TAU, 24, col, 1.6, true)
 	for sv in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
 		var s2: Vector2 = sv
-		draw_line(p + s2 * 9.0, p + s2 * 13.5, dark, 4.0, true)
-		draw_line(p + s2 * 9.0, p + s2 * 13.5, col, 1.8, true)
-	draw_circle(p, 2.2, dark)
-	draw_circle(p, 1.2, col)
+		draw_line(p + s2 * 7.0, p + s2 * 10.4, dark, 3.4, true)
+		draw_line(p + s2 * 7.0, p + s2 * 10.4, col, 1.6, true)
+	draw_circle(p, 1.8, dark)
+	draw_circle(p, 1.0, col)
 
 
 func _ready() -> void:

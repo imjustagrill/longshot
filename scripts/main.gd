@@ -27,6 +27,21 @@ const TARGET_X := {
 	100.0: 6.0, 200.0: -6.0, 300.0: 4.0, 400.0: -4.0,
 	500.0: 2.5, 600.0: -2.5, 700.0: 5.5, 800.0: -5.5,
 }
+# Each lane now carries a different target: mass (kg) sets how fast it topples
+# and how much energy it takes to knock down, thick (m) is what the round has
+# to cross, and the pen_* fields let thin targets be shot through (speed falls
+# by exp(-path_m * pen_k), a round below pen_min m/s lodges). Heavy armour and
+# concrete only go over when a heavy round lands with more than `topple` J.
+const TARGET_KINDS := {
+	100.0: "ply", 200.0: "popper", 300.0: "armor", 400.0: "ply",
+	500.0: "popper", 600.0: "concrete", 700.0: "armor", 800.0: "concrete",
+}
+const TARGET_KIND_DEFS := {
+	"ply": {"label": "PLYWOOD", "mass": 5.0, "thick": 0.060, "penetrable": true, "pen_mm": 25.0, "pen_k": 4.0, "pen_min": 70.0, "surface": "wood", "topple": 0.0, "color": Color(0.56, 0.42, 0.25), "rough": 0.86, "metal": 0.0},
+	"popper": {"label": "STEEL POPPER", "mass": 9.0, "thick": 0.040, "penetrable": true, "pen_mm": 3.0, "pen_k": 90.0, "pen_min": 70.0, "surface": "steel", "topple": 0.0, "color": Color(0.30, 0.35, 0.30), "rough": 0.55, "metal": 0.55},
+	"armor": {"label": "ARMOR PLATE", "mass": 40.0, "thick": 0.140, "penetrable": false, "pen_mm": 20.0, "pen_k": 0.0, "pen_min": 9999.0, "surface": "steel", "topple": 2200.0, "color": Color(0.095, 0.105, 0.115), "rough": 0.58, "metal": 0.75},
+	"concrete": {"label": "CONCRETE", "mass": 55.0, "thick": 0.160, "penetrable": false, "pen_mm": 80.0, "pen_k": 0.0, "pen_min": 9999.0, "surface": "rock", "topple": 3500.0, "color": Color(0.54, 0.53, 0.49), "rough": 0.95, "metal": 0.0},
+}
 # 62 deg instead of 75: at 75 the 100 m silhouette was only 10 px tall at
 # 720p and the opening frame read as empty grass and sky.
 const HIP_FOV := 62.0
@@ -1964,7 +1979,12 @@ func _make_target(dist: float) -> Node3D:
 	t.set_meta("pivot", pivot)
 	var bodies: Array = []
 	t.set_meta("hit_bodies", bodies)
-	var plate := _mat_plate
+	var kind: String = str(TARGET_KINDS.get(dist, "armor"))
+	var kdef: Dictionary = TARGET_KIND_DEFS[kind]
+	t.set_meta("kind", kind)
+	t.set_meta("mass", float(kdef["mass"]))
+	var pk: float = float(kdef["thick"])
+	var plate := _mat(kdef["color"], float(kdef["rough"]), float(kdef["metal"]))
 	var metal := _mat_metal
 
 	# The base plate stays upright; post and silhouette tip from the pivot.
@@ -1972,13 +1992,13 @@ func _make_target(dist: float) -> Node3D:
 	bodies.append(_add_target_collider(t, t, Vector3(0.95, 0.08, 0.55), Vector3(0.0, 0.04, 0.0), dist, "LEGS"))
 	_box(pivot, Vector3(0.08, 0.86, 0.08), Vector3(0.0, 0.48, 0.0), metal)
 	var edge := _mat(Color(0.07, 0.075, 0.08), 0.68, 0.35)
-	_plate_box(pivot, Vector3(0.20, 0.84, 0.11), Vector3(-0.16, 0.50, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.20, 0.84, 0.11), Vector3(0.16, 0.50, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.64, 0.70, 0.12), Vector3(0.0, 1.24, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.80, 0.20, 0.12), Vector3(0.0, 1.48, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.14, 0.52, 0.12), Vector3(-0.44, 1.22, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.14, 0.52, 0.12), Vector3(0.44, 1.22, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.27, 0.30, 0.12), Vector3(0.0, 1.71, 0.02), plate, edge)
+	_plate_box(pivot, Vector3(0.20, 0.84, pk), Vector3(-0.16, 0.50, 0.02), plate, edge)
+	_plate_box(pivot, Vector3(0.20, 0.84, pk), Vector3(0.16, 0.50, 0.02), plate, edge)
+	_plate_box(pivot, Vector3(0.64, 0.70, pk), Vector3(0.0, 1.24, 0.02), plate, edge)
+	_plate_box(pivot, Vector3(0.80, 0.20, pk), Vector3(0.0, 1.48, 0.02), plate, edge)
+	_plate_box(pivot, Vector3(0.14, 0.52, pk), Vector3(-0.44, 1.22, 0.02), plate, edge)
+	_plate_box(pivot, Vector3(0.14, 0.52, pk), Vector3(0.44, 1.22, 0.02), plate, edge)
+	_plate_box(pivot, Vector3(0.27, 0.30, pk), Vector3(0.0, 1.71, 0.02), plate, edge)
 
 	# Layered scoring rings on the chest, facing the shooter (+Z): alternating
 	# white/black rings with a red centre and a dark bullseye, instead of one
@@ -2096,6 +2116,15 @@ func _add_target_collider(parent: Node3D, root: Node3D, size: Vector3, center: V
 	body.set_meta("distance", dist)
 	body.set_meta("zone", zone)
 	body.set_meta("target_root", root)
+	# Penetration and sound come from the target kind, read off the root so the
+	# four silhouettes never need a per-type collider builder.
+	var kd: Dictionary = TARGET_KIND_DEFS.get(str(root.get_meta("kind", "armor")), TARGET_KIND_DEFS["armor"])
+	body.set_meta("surface", str(kd["surface"]))
+	body.set_meta("penetrable", bool(kd["penetrable"]))
+	body.set_meta("pen_mm", float(kd["pen_mm"]))
+	body.set_meta("pen_k", float(kd["pen_k"]))
+	body.set_meta("pen_min", float(kd["pen_min"]))
+	body.set_meta("topple", float(kd["topple"]))
 	var cs := CollisionShape3D.new()
 	var shape := BoxShape3D.new()
 	shape.size = size
@@ -2964,7 +2993,9 @@ func _process(delta: float) -> void:
 			if piv != null and is_instance_valid(piv) and piv.rotation.x > -1.45:
 				var ft: float = float(t.get_meta("fall_t")) + delta
 				t.set_meta("fall_t", ft)
-				var f: float = clampf(ft / 0.42, 0.0, 1.0)
+				# Topple time scales with sqrt(mass): a 5 kg plywood silhouette
+				# drops ~2x faster than a 40 kg armour plate.
+				var f: float = clampf(ft / float(t.get_meta("fall_time", 0.42)), 0.0, 1.0)
 				piv.rotation.x = -1.45 * f * f
 				if f >= 1.0 and not t.has_meta("down"):
 					t.set_meta("down", true)
@@ -3607,7 +3638,12 @@ func toggle_bullet_cam() -> void:
 
 
 func _on_bullet_struck(result: Dictionary, b) -> void:
-	projectiles.erase(b)
+	# A round that punched through a thin target is still flying; only a round
+	# that stopped here leaves the projectile list. The chase camera still ends
+	# on the first strike either way.
+	var penet := bool(result.get("penetrated", false))
+	if not penet:
+		projectiles.erase(b)
 	Engine.time_scale = 1.0
 	_bullet_cam_delay_until = 0
 	if b == active_bullet:
@@ -3624,10 +3660,11 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 		if col != null and col.has_meta("enemy"):
 			# A body hit is a dull thud, not the steel ring of a plate.
 			surf = "dirt"
+		elif col != null and col.has_meta("surface"):
+			# Target kinds carry their own surface (wood, steel, rock).
+			surf = str(col.get_meta("surface"))
 		elif col != null and col.has_meta("distance"):
 			surf = "steel"
-		elif col != null and col.has_meta("surface"):
-			surf = str(col.get_meta("surface"))
 		var ip: AudioStreamPlayer = sfx_impact_steel
 		# Physics-based fragmentation: the round's mass and kinetic energy drive
 		# how many shards, how big and how fast they fly (see fragments.gd).
@@ -3649,6 +3686,13 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			var atten: float = linear_to_db(clampf(120.0 / maxf(hit_dist, 120.0), 0.22, 1.0))
 			ip.volume_db = float(ip.get_meta("base_db")) + atten
 			ip.play()
+	# A penetrating round reports the strike, flies on and reports whatever it
+	# hits next. Only its first strike may score, count a miss, or resolve a
+	# course shot; later strikes are just the exit spray / backstop thump.
+	if b.has_meta("scored"):
+		_update_hud()
+		return
+	b.set_meta("scored", true)
 	if col != null and col.has_meta("enemy"):
 		_mission_hit(col, pos, shot_time, drop_cm, drift_cm, vel)
 	elif col != null and col.has_meta("distance"):
@@ -3662,8 +3706,17 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			elif y > 0.82:
 				zone = "CHEST"
 		var hit_root = col.get_meta("target_root", col.get_parent())
-		if hit_root is Node3D and not hit_root.has_meta("fall_t"):
+		# A heavy target is only knocked over if the round carries enough
+		# energy; a light round into an armour plate or concrete block rings it
+		# and spalls but leaves it standing. Topple time grows with sqrt(mass),
+		# so a 5 kg plywood silhouette drops about twice as fast as a 40 kg plate.
+		var topple: float = float(col.get_meta("topple", 0.0))
+		var energy: float = 0.5 * float(gun_def.get("mass_g", 9.7)) * 0.001 * vel * vel
+		var holds: bool = energy < topple
+		if hit_root is Node3D and not hit_root.has_meta("fall_t") and not holds:
 			hit_root.set_meta("fall_t", 0.0)
+			var fm: float = clampf(0.42 * sqrt(maxf(float(hit_root.get_meta("mass", 9.0)), 1.0) / 9.0), 0.16, 1.6)
+			hit_root.set_meta("fall_time", fm)
 		last_hit = {
 			"hit": true, "zone": zone, "distance": d, "time": shot_time,
 			"drop_cm": drop_cm, "drift_cm": drift_cm, "velocity": vel,
@@ -3671,6 +3724,11 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 		last_report = "%s  |  %.0f m  |  TOF %.2f s  |  DROP %.0f cm  |  DRIFT %+.0f cm  |  %.0f m/s" % [
 			zone, d, shot_time, drop_cm, drift_cm, vel,
 		]
+		if penet:
+			last_report += "  |  PASSED THROUGH"
+		if holds:
+			var kl: String = str(TARGET_KIND_DEFS.get(str(hit_root.get_meta("kind", "armor")), {}).get("label", "PLATE"))
+			last_report += "  |  %s HOLDS" % kl
 		shots_hit += 1
 		last_hit_summary = "%s  %.0f m" % [zone, d]
 		if course_active and _course_shot_pending:
@@ -3731,6 +3789,11 @@ func _on_bullet_expired(b) -> void:
 		bullet_cam_hold_until = 0
 		if bullet_cam_node != null:
 			bullet_cam_node.current = false
+	if b.has_meta("scored"):
+		# A round that already struck its target and flew on out of range must
+		# not be reported as a miss.
+		_update_hud()
+		return
 	last_hit = {"hit": false}
 	last_report = "MISS  |  out of range"
 	last_hit_summary = "MISS"

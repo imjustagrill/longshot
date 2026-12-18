@@ -381,12 +381,11 @@ func _advance(dt: float) -> void:
 				w["hit"] = true
 				near_miss.emit(en, cp, md)
 	if not hit.is_empty():
-		global_position = hit["position"]
-		alive = false
 		var hp: Vector3 = hit["position"]
+		var col = hit["collider"]
 		var straight := start_pos + launch_dir * start_pos.distance_to(hp)
 		var result := {
-			"collider": hit["collider"],
+			"collider": col,
 			"position": hp,
 			"normal": hit["normal"],
 			"velocity": new_vel.length(),
@@ -395,6 +394,29 @@ func _advance(dt: float) -> void:
 			"drop": straight.y - hp.y,
 			"drift": hp.x - straight.x,
 		}
+		# Penetration: thin targets (plywood, a mild-steel popper) let the round
+		# through. Speed falls exponentially with the path length inside the
+		# material; if enough speed is left, the round exits the far face with
+		# the remaining energy and keeps flying to hit whatever is behind.
+		if col != null and bool(col.get_meta("penetrable", false)):
+			var vdir: Vector3 = new_vel.normalized()
+			var cos_i: float = maxf(absf(vdir.dot(hit["normal"])), 0.3)
+			var path_m: float = float(col.get_meta("pen_mm", 0.0)) * 0.001 / cos_i
+			var out_speed: float = new_vel.length() * exp(-path_m * float(col.get_meta("pen_k", 0.0)))
+			if out_speed > float(col.get_meta("pen_min", 70.0)):
+				global_position = hp + vdir * (path_m + 0.04)
+				velocity = vdir * out_speed
+				result["penetrated"] = true
+				result["velocity"] = out_speed
+				result["velocity_vec"] = velocity
+				struck.emit(result)
+				if flight_time >= max_life:
+					alive = false
+					_finish()
+					expired.emit()
+				return
+		global_position = hp
+		alive = false
 		_finish()
 		struck.emit(result)
 		return

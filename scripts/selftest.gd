@@ -479,5 +479,18 @@ func run() -> void:
 	if fb.size() < 5 or absf(fsum - 0.0097 * 0.55) > 0.00001 or not outward or fb50.size() <= fb.size():
 		fails += 1
 		print("SELFTEST FAIL: fragmentation model wrong")
+	# Target kinds: distinct masses, thin targets carry a round through with
+	# the exp(-path * k) energy loss bullet.gd applies, heavy armour never is
+	# penetrable. Expected: plywood keeps ~90% speed, mild-steel popper ~76%.
+	var kinds: Dictionary = host.TARGET_KIND_DEFS
+	var tm := {}
+	for k in kinds:
+		tm[float(kinds[k]["mass"])] = true
+	var v_ply: float = 760.0 * exp(-(float(kinds["ply"]["pen_mm"]) * 0.001) * float(kinds["ply"]["pen_k"]))
+	var v_pop: float = 760.0 * exp(-(float(kinds["popper"]["pen_mm"]) * 0.001) * float(kinds["popper"]["pen_k"]))
+	print("selftest targets: %d kinds, masses %s | ply exits %.0f m/s, popper exits %.0f m/s" % [kinds.size(), str(tm.keys()), v_ply, v_pop])
+	if tm.size() != kinds.size() or not bool(kinds["ply"]["penetrable"]) or bool(kinds["armor"]["penetrable"]) or v_ply <= v_pop or v_pop < 70.0:
+		fails += 1
+		print("SELFTEST FAIL: target kinds / penetration wrong")
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	host.get_tree().quit(0 if fails == 0 else 1)
