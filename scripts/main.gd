@@ -4748,7 +4748,9 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 				hud.reticle.hit_col = Color(1.0, 0.97, 0.88, 1.0)
 			else:
 				hud.reticle.hit_col = Color(0.96, 0.70, 0.38, 1.0)
-		_spawn_marker(pos, surf)
+		# Issue #5: pass the surface normal too so the dust/clods leave along
+		# the struck face (wall vs ground) instead of always straight up.
+		_spawn_marker(pos, surf, result.get("normal", Vector3.UP))
 		if not test_mode:
 			_apply_target_damage(hit_root, pos, surf, gun_def, result.get("velocity_vec", Vector3.ZERO))
 	else:
@@ -4765,7 +4767,10 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			last_hit_summary = pl
 		else:
 			# Mark the real material now that trees/rocks/walls are solid.
-			_spawn_marker(pos, surf if surf in ["rock", "wood", "steel"] else "dirt")
+			# Issue #5: Fx knows dirt, rock, wood, glass, water and steel
+			# (metal) and falls back to dirt for anything else, so hand it the
+			# raw surface + normal instead of collapsing everything to dirt.
+			_spawn_marker(pos, surf, result.get("normal", Vector3.UP))
 		if skip:
 			last_report += "  |  RICOCHET"
 		if mission_active and _mission_shot_pending:
@@ -4989,8 +4994,10 @@ func _petal(piv: Node3D, center: Vector3, hinge: float, ang: float, length: floa
 	var dir := Vector3(cos(ang), sin(ang), 0.0)
 	mi.transform = Transform3D(b, center + dir * (hinge + length * 0.5 * cos(tilt)) + Vector3(0, 0, z + length * 0.5 * sin(tilt)))
 	piv.add_child(mi)
-func _spawn_marker(pos: Vector3, surface: String = "steel") -> void:
-	Fx.spawn_marker(self, pos, surface)
+func _spawn_marker(pos: Vector3, surface: String = "steel", normal: Vector3 = Vector3.UP) -> void:
+	# Issue #5: impact burst (CPUParticles3D dust/clods/chips/sparks + flash
+	# light for steel), spawned at the hit point and freed after its lifetime.
+	Fx.spawn_marker(self, pos, surface, normal)
 
 
 func _update_hud() -> void:

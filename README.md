@@ -222,9 +222,12 @@ accumulates as its own hole on the plate, and the hole radius scales with
 `cube_root(bullet mass)` and impact speed, so a subsonic round cuts a tighter
 hole than a full-power load of the same rifle.
 
-Hits also spawn distance-scaled impact FX (`scripts/fx.gd`), a predicted-impact
-ring at the aim point (`scripts/predict.gd`) and physics-based bullet
-fragmentation (`scripts/fragments.gd`).
+Hits also spawn distance-scaled impact FX (`scripts/fx.gd`): CPUParticles3D
+bursts shaped by surface — tan dust plus dirt clods on soil, grey dust and chips
+on rock/concrete, dust and splinters on wood, and a bright spark burst with a
+brief flash light on steel — all web-safe (Compatibility renderer, no decals).
+A predicted-impact ring sits at the aim point (`scripts/predict.gd`) and
+fragmentation is physics-based (`scripts/fragments.gd`).
 
 ## Project layout
 

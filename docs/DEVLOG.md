@@ -827,3 +827,52 @@ Selftest: the two analytic-shape assertions (spur reaches the floor by z = -155;
 valley walls) moved to `_mission_h()` — the sampled height at z = -155 is 0.045 m, the triangle
 edge, not a regression. Floor and sightline checks stay on `_mission_height()`. `SELFTEST PASS
 (fails=0)`, smoke clean, web screenshot of the rear trail shows every tuft rooted.
+
+## Impact feedback: particle bursts for every surface (2026-12-18)
+
+Issue #5. After v0.9.18 the next looks-and-sound pass: visible feedback where a
+bullet lands, for every surface the game already tags (`dirt`, `rock`, `steel`,
+`wood`, plus `glass`/`water` from `Impact.MATS`).
+
+- `Fx.spawn_marker()` (called by `_on_bullet_struck` for plate hits, misses and
+  prop/tree/wall hits, so it fires on the range and on the mission map) now
+  builds one `Node3D` root at the exact hit point and hangs `CPUParticles3D`
+  bursts off it instead of dozens of per-frame sphere meshes.
+  - dirt/sand: tan billboard dust puff (16) + brown clods (6) = 22 particles;
+  - rock/concrete: grey dust puff (16) + grey chips (8) = 24;
+  - wood: brown dust (14) + splinters (8) = 22; glass (10 + 10) and water
+    (14 + 6) get pale dust + chips/droplets;
+  - steel/metal: 20 additive white-hot -> orange sparks + a brief `OmniLight3D`
+    (energy 4.0, range 7-21 m by view distance, fades to 0 over 0.18 s).
+  - the white-hot `fx_ball` pop from before is kept as the first-frames flash;
+    the old dust-cloud and chip mesh balls are gone.
+- `Fx.IMPACT_PRESETS` holds per-surface colours and counts (<= 24 per surface,
+  20 for steel). Emitter direction is the surface normal: `_spawn_marker` takes
+  an optional normal and both `main.gd` call sites pass `result["normal"]`
+  (defaults to UP). The miss path now hands the raw surface name to `Fx`
+  instead of collapsing everything but rock/wood/steel to dirt; `Fx` falls back
+  to the dirt preset for unknown names, and `metal` aliases `steel`.
+- Lifetime: the burst root is appended to `host.impact_fx` (same list the old
+  FX used) and `Fx.update_impacts()` frees it with `queue_free()` after 0.68 s
+  (steel) or 0.74 s (dust); the flash light energy decays every frame in the
+  same loop. Nothing persists: the root, its emitters and the light go together.
+- Compatibility / web: only `CPUParticles3D` (one-shot, `local_coords = false`)
+  with unshaded `StandardMaterial3D` (puffs: alpha billboard + `vertex_color_use_as_albedo`;
+  chips: opaque boxes; sparks: additive billboards). Puff/spark softness is a
+  32x32 radial `GradientTexture2D` generated in code (`Fx._soft_dot()`), so there
+  is no imported texture and no new asset to credit. No `Decal`, SSR, SDFGI or
+  volumetric fog; materials, meshes and the dot texture are cached in static
+  vars and shared by every burst.
+- Sized as before: `vs = clamp(dist/10, 1, 400)` for sizes, `vsp = clamp(dist/60,
+  0.35, 8)` for speeds, using the rendering viewport camera (chase cam up close).
+  Dust/rock/wood still cap `vs` at 3 (~1 m plume at 400 m); steel keeps the full
+  range so sparks + flash read at 800 m.
+- Selftest: no new assertions (visual change; the existing blood / muzzle
+  flash checks on `impact_fx` entries with `mat` are unchanged). Verified with
+  a throwaway headless probe: each of dirt/rock/steel/wood/glass/water/metal and
+  an unknown surface spawns a burst root at the exact hit point, max 24 particles
+  per emitter (20 for steel), steel carries the light, and after 1.3 s
+  `impact_fx` is empty with no stray children and the light energy traced
+  4.0 -> 0.0. Headless smoke exit 0 (no ERROR/SCRIPT), `SELFTEST PASS (fails=0)`.
+  Not verified here: how the bursts look on a GPU / in the web Compatibility
+  build (no GPU or browser in this container).
