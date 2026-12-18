@@ -194,6 +194,14 @@ var sfx_side_1911: AudioStreamPlayer
 var sfx_side_rev: AudioStreamPlayer
 var sfx_reload_1911: AudioStreamPlayer
 var sfx_reload_rev: AudioStreamPlayer
+# Valley ambience + footsteps (issue #6): one looping bed and two banks of
+# single boot steps picked by the floor collider's "surface" meta.
+var sfx_amb: AudioStreamPlayer
+var sfx_step: AudioStreamPlayer
+var _step_dirt: Array = []
+var _step_rock: Array = []
+var _step_accum := 1.2
+var _step_idx := 0
 # Start looking a touch to the right so the 100 m lane is in frame on load.
 var yaw := -0.0593
 var pitch := -0.0045  # start with the 100 m aiming disc, not its head, on the crosshair
@@ -3773,6 +3781,54 @@ func _setup_audio() -> void:
 	sfx_glass.volume_db = -7.0
 	sfx_glass.set_meta("base_db", -7.0)
 	add_child(sfx_glass)
+	# Valley bed: 90 s seamless loop cut from a CC0 spring meadow (Freesound
+	# #847380, rubindaniel), peak 0.85, RMS 0.113 vs the shot's 0.062, so
+	# -23 dB puts it ~17 dB under the rifle and well below the reports.
+	sfx_amb = _audio_player("res://assets/audio/amb_valley.wav", -23.0)
+	var amb := sfx_amb.stream as AudioStreamWAV
+	if amb != null:
+		amb.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		amb.loop_begin = 0
+		amb.loop_end = int(round(amb.get_length() * amb.mix_rate))
+	sfx_amb.play()
+	# Boot steps: three single steps each on grass/dirt and gravel/rock
+	# (Freesound #521587 / #521588, Fission9, CC0). Levels trimmed by RMS
+	# against the rifle shot; played with pitch jitter in _play_step().
+	sfx_step = _audio_player("res://assets/audio/step_dirt_1.wav", -18.0)
+	for i in range(1, 4):
+		_step_dirt.append(load("res://assets/audio/step_dirt_%d.wav" % i))
+		_step_rock.append(load("res://assets/audio/step_rock_%d.wav" % i))
+
+
+func _play_step(surface: String, sprinting: bool) -> void:
+	# Gravel/rock steps are crunchier; everything else (terrain dirt, wood)
+	# falls back to the softer grass/dirt bank.
+	var hard := surface == "rock" or surface == "steel"
+	var bank: Array = _step_rock if hard else _step_dirt
+	if bank.is_empty():
+		return
+	# Round-robin with a 1..n-1 skip so the same variant never repeats twice.
+	_step_idx = (_step_idx + 1 + randi() % maxi(1, bank.size() - 1)) % bank.size()
+	sfx_step.stream = bank[_step_idx]
+	sfx_step.volume_db = (-15.0 if hard else -18.0) + (-1.0 if sprinting else 0.0)
+	sfx_step.pitch_scale = (1.04 if sprinting else 1.0) + randf_range(-0.06, 0.06)
+	sfx_step.play()
+
+
+func _foot_surface() -> String:
+	# The terrain collider and boulders carry a "surface" meta ("dirt", "rock",
+	# "wood", "steel"); a downward ray finds the one under the player's boots.
+	var from := player.global_position + Vector3(0.0, 0.15, 0.0)
+	var to := player.global_position + Vector3(0.0, -0.65, 0.0)
+	var q := PhysicsRayQueryParameters3D.create(from, to, 1)
+	q.exclude = [player.get_rid()]
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		return "dirt"
+	var c: Object = hit.get("collider")
+	if c != null and c.has_meta("surface"):
+		return str(c.get_meta("surface"))
+	return "dirt"
 
 
 func _audio_player(path: String, db: float) -> AudioStreamPlayer:
@@ -4062,6 +4118,19 @@ func _physics_process(delta: float) -> void:
 		v.y -= 9.81 * delta
 	player.velocity = v
 	player.move_and_slide()
+	# Footsteps: distance accumulation gives a walk cadence of ~1.8 m and a
+	# jog cadence of ~2.15 m; the surface is read from the floor collider.
+	var hspeed := Vector2(player.velocity.x, player.velocity.z).length()
+	if player.is_on_floor() and hspeed > 0.6:
+		var sprinting := hspeed > CLIMB_WALK + 0.5
+		_step_accum += hspeed * delta
+		if _step_accum >= (2.15 if sprinting else 1.8):
+			_step_accum = 0.0
+			_play_step(_foot_surface(), sprinting)
+	else:
+		# Hold a 0.6 m head start so the first step lands ~0.2 s after setting
+		# off instead of on the keydown.
+		_step_accum = 1.2
 	if mission_active and _mission_map_on:
 		# Free roam over the whole terrain slab (mesh x -492..492, z -1020..480):
 		# clamp inside the mesh edge (the valley walls stop the climb long before

@@ -314,6 +314,9 @@ Windows (issues #1, #3, #4).
 | `shot_revolver.wav` — single shot cut from *357 Magnum Revolver Gunshot* | <https://freesound.org/people/Shark_Anthony/sounds/683186/> (Freesound 683186) | Shark_Anthony | CC0 / public domain |
 | `reload_1911.wav` — magazine drop and slide close cut from *Browning Hi-Power handgun being reloaded while empty* | <https://freesound.org/people/ser%C3%B8ut%C5%8Dnin--depriv%C9%99d/sounds/674569/> (Freesound 674569) | serøutōnin--deprivə'd | CC0 / public domain |
 | `reload_revolver.wav` — *Clean Revolver Reload* (prop revolver) | <https://freesound.org/people/Dredile/sounds/177863/> (Freesound 177863) | Dredile | CC0 / public domain |
+| `amb_valley.wav` — 90 s seamless loop cut from *Springtime birdsong with soft wind ambiance* | <https://freesound.org/people/rubindaniel/sounds/847380/> (Freesound 847380) | rubindaniel | CC0 / public domain |
+| `step_dirt_1.wav`, `step_dirt_2.wav`, `step_dirt_3.wav` — three single boot steps cut from *Hiking Boot Footsteps on Grass* | <https://freesound.org/people/Fission9/sounds/521587/> (Freesound 521587) | Fission9 | CC0 / public domain |
+| `step_rock_1.wav`, `step_rock_2.wav`, `step_rock_3.wav` — three single boot steps cut from *Hiking Boot Footsteps on Gravel* | <https://freesound.org/people/Fission9/sounds/521588/> (Freesound 521588) | Fission9 | CC0 / public domain |
 
 ### Gun models
 
