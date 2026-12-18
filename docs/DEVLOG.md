@@ -936,3 +936,38 @@ bullet lands, for every surface the game already tags (`dirt`, `rock`, `steel`,
   ambient player `playing == true` with `loop_mode = 1`, `loop_end = 3969000`
   once the tree was unpaused. Levels are set by RMS, not by ear: this box has
   no audio device, so the actual speaker mix and the loop seam were not heard.
+
+## Foliage wind and foliage performance audit (2026-12-18)
+
+Feature #7 (wind in the foliage) plus the issue #3 foliage perf audit.
+
+- **Grass sway** (`GRASS_SHADER`): new `wind_t` (default -1, falls back to `TIME`) and
+  `wind_strength` (default 1.0) uniforms. The sway is two sines (1.6 Hz + 0.35 x 3.1 Hz) phased by
+  the tuft's world x/z (`MODEL_MATRIX[3]`) plus a spatial term so a gust front moves across the
+  field; every tuft is out of phase. Weight is `vh * vh` with `vh = y / 0.44`, so it is exactly 0
+  at the blade base (tufts stay rooted) and ~3.5 cm x / 2.2 cm z at the tip before
+  `wind_strength`.
+- **Leaf-card sway** (`LEAF_CARD_SHADER`): the leaf-card material is now a `ShaderMaterial`
+  (was `StandardMaterial3D`). It reproduces the old look — 512 px atlas, vertex-colour shade x
+  `tint_color` (the old x3.4 base and variant tints unchanged), 0.45 alpha scissor, cull
+  disabled/two-sided lighting, `BACKLIGHT` (0.18, 0.24, 0.09), roughness 0.95, anisotropic
+  filtering — and adds the same gust field. Weight `smoothstep(0, 6, y)` is 0 at the trunk base and
+  caps at ~2.2 cm world offset, converted through the inverse of the tree's uniform-scale basis
+  (trees are uniform scale + yaw), so the cards drift as a soft shell on the core/limbs without
+  detaching or flickering.
+- **Driver**: `_process` sets `wind_t = _time` and
+  `wind_strength = clampf(wind.length() / Wind.BASE_SPEED, 0, 2)` on all 38 foliage materials
+  (2 grass + 36 card variants) each frame; `Wind.scale` (CALM/GUSTY) therefore stills or
+  strengthens the sway. Uniform rather than `TIME` in the vertex shader matches `FLAG_SHADER`
+  (Compatibility/Web ignores some spatial vertex timing). No per-instance CPU work, no extra draw
+  calls, shaders use only ordinary maths/samplers (Compatibility-safe). Defaults work with no
+  setup (standalone shader uses `TIME` at strength 1.0).
+- **Audit**: `docs/PERF.md` has measured counts from a headless scene walk — mission 270 conifers
+  + 228 broadleaf (5,124 tree draws, 498 cards), 122/80 cards per crown, 15,000 grass tufts x 20
+  blades x 300 verts (4.5 M verts in 1 draw), ~7,648 colour draws and 8.1 M vertices per frame;
+  range 2,232 draws / 5.7 M verts. It states plainly that FPS and GPU shader compile are not
+  measurable here, and lists a 5-scene Windows RTX 4070 Ti test plus ranked toggles (merge tree
+  core meshes, shadow cascades/size, MSAA, grass count/chunking, tree counts, card density).
+- **Tests**: smoke exit 0; `SELFTEST PASS (fails=0)`. Headless uses the dummy renderer, so it does
+  not compile spatial shaders (confirmed with a deliberately broken shader, which printed no
+  error); the new shader code and the sway amplitude on screen still need a GPU visual check.
