@@ -707,3 +707,6 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 ## Main menu + loadout screen (2026-12-18)
 - Main menu: inline gun/ammo/suppressor strip removed (half-buttons overflowed the card because _button fixed 380 px; _button now takes width/height). Replaced with a loadout summary card + CHANGE LOADOUT, and a LOADOUT button on main and pause menus. Footer no longer says "web build".
 - New LOADOUT screen: rifle list (1-5), rotating 3D preview in a SubViewport (GLB via GunSkin; Kestrel copied from viewmodel minus the left arm, tagged meta "arm"), stat bars (velocity, power, capacity, action, reload), ammo picker with descriptions, suppressor toggle, CONFIRM returns to the calling menu.
+
+## Vapor cone v2 (2026-12-18)
+- User screenshot: the cone read as a solid white glass funnel with a bright hard outline. Shader now refracts the scene behind it (screen texture), peaks just inside the silhouette and fades to zero on it, fades at both ends, and adds only faint scrolling condensation wisps.

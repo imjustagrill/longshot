@@ -35,27 +35,37 @@ const SOUND_SPEED := 343.0
 # at 1.7 m camera distance is ~4/5 of the frame width instead of running off
 # the corner.
 const CONE_LEN := 0.62
+# v2 (user screenshot 2026-12-18): the rim-weighted white shell read as a
+# solid glass funnel with a hard bright outline. A real shock cone is mostly a
+# refraction ripple with faint condensation wisps, so the shell now bends the
+# scene behind it (screen texture), fades out at the silhouette line instead
+# of peaking there, fades at both ends, and adds only a thin streaky haze.
 const CONE_SHADER := """shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_never, blend_mix;
 uniform float cone_alpha = 0.0;
 uniform float cone_len = 0.62;
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear_mipmap;
 varying float v_t;
-varying vec3 v_wp;
+varying vec3 v_lp;
 void vertex() {
 	// CylinderMesh is centred on its origin: +height/2 is the nose end.
 	v_t = clamp(VERTEX.y / cone_len + 0.5, 0.0, 1.0);
-	v_wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	v_lp = VERTEX;
 }
 void fragment() {
-	// Rim-weighted so the shell reads as a vapour halo rather than a flat
-	// plastic cone: edges bright, centre almost clear.
-	float rim = pow(1.0 - abs(dot(normalize(NORMAL), normalize(VIEW))), 1.7);
-	// Dense at the nose, dissolving toward the trailing base.
-	float along = smoothstep(0.0, 0.58, v_t);
-	float streak = 0.86 + 0.14 * sin(v_wp.y * 9.0 + v_wp.x * 4.0 + TIME * 9.0);
-	vec3 col = mix(vec3(0.78, 0.85, 0.95), vec3(1.0, 1.0, 1.0), rim);
-	ALBEDO = col;
-	ALPHA = clamp(cone_alpha * (0.16 + 0.84 * rim) * along * streak, 0.0, 1.0);
+	vec3 n = normalize(NORMAL);
+	float edge = 1.0 - abs(dot(n, normalize(VIEW)));
+	// Soft shell: strongest just inside the silhouette, zero on it.
+	float shell = smoothstep(0.10, 0.70, edge) * (1.0 - smoothstep(0.86, 1.0, edge));
+	// Fade in behind the nose and out well before the trailing base.
+	float along = smoothstep(0.0, 0.75, v_t) * (1.0 - smoothstep(0.94, 1.0, v_t));
+	float k = cone_alpha * shell * along;
+	// Streaks swept back along the cone, scrolling so the haze shimmers.
+	float ang = atan(v_lp.z, v_lp.x);
+	float wisp = 0.5 + 0.5 * sin(ang * 7.0 + v_t * 16.0 - TIME * 24.0) * sin(ang * 3.0 - TIME * 8.0 + v_t * 5.0);
+	vec3 bg = textureLod(screen_tex, SCREEN_UV + n.xy * 0.022 * k, 0.0).rgb;
+	ALBEDO = mix(bg, vec3(0.93, 0.95, 1.0), 0.30 * wisp * k);
+	ALPHA = clamp(k * 1.7, 0.0, 1.0);
 }
 """
 
