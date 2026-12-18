@@ -442,6 +442,16 @@ func run() -> void:
 	if Ld.power(Ld.gun(2), Ld.ammo(2)) != int(Ld.gun(2)["power"]) + 1 or Ld.power(gk, am) != 1:
 		fails += 1
 		print("SELFTEST FAIL: power calculation wrong")
+	# Each rifle must own its magazine count and its reload motion.
+	var mags := {}
+	var anims := {}
+	for gi in Ld.GUNS.size():
+		mags[int(Ld.gun(gi)["mag"])] = true
+		anims[str(Ld.gun(gi).get("anim", ""))] = true
+	print("selftest loadout: mag counts %s | reload anims %s" % [str(mags.keys()), str(anims.keys())])
+	if mags.size() != Ld.GUNS.size() or anims.size() != Ld.GUNS.size() or not mags.has(5):
+		fails += 1
+		print("SELFTEST FAIL: rifles share a magazine count or reload animation")
 	# The zero solver must still converge for the slow subsonic round at 800 m
 	# (it needs ~0.154 rad and 7.7 s; the old 0.08 rad / 6 s caps left it ~52 m low).
 	var za_sub: float = Ballistics.zero_angle(Ld.speed(gk, sub), 800.0, Vector3.ZERO, Ld.drag_k(gk, sub))

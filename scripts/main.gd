@@ -88,6 +88,7 @@ var ammo_def: Dictionary = {}
 var gun_mag := MAG_SIZE
 var gun_bolt_time := BOLT_TIME
 var gun_reload_time := RELOAD_TIME
+var gun_anim := "mag"
 var gun_power := 1
 var gun_speed := 820.0
 var gun_drag := 0.0011
@@ -2420,6 +2421,7 @@ func _loadout_apply(sync_from_menu: bool) -> void:
 	gun_mag = int(gun_def["mag"])
 	gun_bolt_time = float(gun_def["bolt"])
 	gun_reload_time = float(gun_def["reload"])
+	gun_anim = str(gun_def.get("anim", "mag"))
 	gun_power = Loadout.power(gun_def, ammo_def)
 	gun_speed = Loadout.speed(gun_def, ammo_def)
 	gun_drag = Loadout.drag_k(gun_def, ammo_def)
@@ -3353,33 +3355,86 @@ func _vm_update(delta: float) -> void:
 	var bolt_pull := 0.0
 	if reload_timer > 0.0:
 		var ru: float = clampf(1.0 - reload_timer / gun_reload_time, 0.0, 1.0)
-		# Mag drop / off-screen beat / fresh mag up / seat / hand back to grip.
-		var drop := _sstep((ru - 0.09) / 0.20)
-		var rise := _sstep((ru - 0.48) / 0.20)
-		var carried := drop * (1.0 - rise)
-		var seat := _sstep((ru - 0.70) / 0.045) * (1.0 - _sstep((ru - 0.745) / 0.055))
-		# 0.48 local dropped the magazine 24 cm below the well, clear off the
-		# bottom edge where the whole swap happened unseen; 0.16 keeps the drop
-		# and the fresh magazine rise in frame.
-		var mag_pos := MAG_BASE + Vector3(-0.045 * carried, -0.12 * carried + 0.012 * seat, 0.0)
-		var mag_rot := Vector3(deg_to_rad(16.0) * carried, 0.0, deg_to_rad(-7.0) * carried)
-		if mag_root != null:
-			mag_root.position = mag_pos
-			mag_root.rotation = mag_rot
-		var grip_w: float = _sstep((ru - 0.015) / 0.075) * (1.0 - _sstep((ru - 0.75) / 0.20))
-		# Palm sits on the right face of the magazine with the fingers wrapping
-		# around its camera side; a left offset hid it behind the left sleeve.
-		# Well right of the magazine and nearer the camera than the stock, or the
-		# swapping glove disappeared into the dark receiver behind the magazine.
-		var hand_target := mag_pos + Vector3(0.070, 0.010, 0.070)
-		hand_pos = hand_pos.lerp(hand_target, grip_w)
-		hand_rot = Vector3(deg_to_rad(-18.0), 0.0, deg_to_rad(14.0)) * grip_w
-		# Lower the rifle a touch while working the magazine.
 		var work: float = _sstep((ru - 0.05) / 0.12) * (1.0 - _sstep((ru - 0.84) / 0.12))
-		# Shifted right, lifted and canted: at rest the well sits behind the left
-		# sleeve and low in frame, and dropping it hid the magazine behind the HUD.
-		vm_pos += Vector3(0.085 * work, 0.085 * work, 0.050 * work)
-		vm_rot += Vector3(deg_to_rad(-5.0) * work, 0.0, deg_to_rad(14.0) * work)
+		match gun_anim:
+			"top":
+				# BADGER: open the action and push a stripper clip in from above,
+				# then close the bolt. Rifle cants left and stays shouldered.
+				vm_pos += Vector3(-0.030 * work, 0.018 * work, 0.012 * work)
+				vm_rot += Vector3(deg_to_rad(-4.0) * work, deg_to_rad(6.0) * work, deg_to_rad(-14.0) * work)
+				var push: float = _sstep((ru - 0.34) / 0.06) * (1.0 - _sstep((ru - 0.44) / 0.10))
+				var clip_w: float = _sstep((ru - 0.12) / 0.14) * (1.0 - _sstep((ru - 0.66) / 0.16))
+				var top_target: Vector3 = MAG_BASE + Vector3(-0.040, 0.150 - 0.050 * push, 0.040)
+				hand_pos = hand_pos.lerp(top_target, clip_w)
+				hand_rot = Vector3(deg_to_rad(-40.0), deg_to_rad(-10.0), deg_to_rad(24.0)) * clip_w
+			"break":
+				# BRUIN: heavy rifle rolls right onto its side, hand shoves two
+				# fat rounds in from the side, then it rolls back up.
+				var roll: float = _sstep((ru - 0.08) / 0.22) * (1.0 - _sstep((ru - 0.72) / 0.20))
+				vm_pos += Vector3(0.045 * roll, -0.030 * roll, 0.020 * roll)
+				vm_rot += Vector3(deg_to_rad(6.0) * roll, deg_to_rad(-10.0) * roll, deg_to_rad(38.0) * roll)
+				var shove: float = _sstep((ru - 0.30) / 0.07) * (1.0 - _sstep((ru - 0.42) / 0.09))
+				var bhand: float = _sstep((ru - 0.16) / 0.14) * (1.0 - _sstep((ru - 0.70) / 0.16))
+				var btarget: Vector3 = MAG_BASE + Vector3(0.055, 0.060 - 0.045 * shove, 0.060)
+				hand_pos = hand_pos.lerp(btarget, bhand)
+				hand_rot = Vector3(deg_to_rad(-12.0), deg_to_rad(8.0), deg_to_rad(30.0)) * bhand
+			"quick":
+				# JACKAL: tight fast swap, rifle barely dips and stays on target.
+				var qwork: float = _sstep((ru - 0.06) / 0.10) * (1.0 - _sstep((ru - 0.80) / 0.12))
+				vm_pos += Vector3(0.035 * qwork, 0.030 * qwork, 0.020 * qwork)
+				vm_rot += Vector3(deg_to_rad(-2.0) * qwork, 0.0, deg_to_rad(6.0) * qwork)
+				var drop := _sstep((ru - 0.12) / 0.16)
+				var rise := _sstep((ru - 0.46) / 0.18)
+				var carried := drop * (1.0 - rise)
+				var seat := _sstep((ru - 0.66) / 0.04) * (1.0 - _sstep((ru - 0.71) / 0.05))
+				var mag_pos := MAG_BASE + Vector3(-0.030 * carried, -0.070 * carried + 0.008 * seat, 0.0)
+				if mag_root != null:
+					mag_root.position = mag_pos
+					mag_root.rotation = Vector3(deg_to_rad(10.0) * carried, 0.0, deg_to_rad(-4.0) * carried)
+				var gw: float = _sstep((ru - 0.06) / 0.07) * (1.0 - _sstep((ru - 0.74) / 0.16))
+				hand_pos = hand_pos.lerp(mag_pos + Vector3(0.055, 0.010, 0.055), gw)
+				hand_rot = Vector3(deg_to_rad(-14.0), 0.0, deg_to_rad(10.0)) * gw
+			"tube":
+				# TRAPPER: lever gun rolls left, hand slides a round up the tube
+				# under the barrel, pulls back, then works the lever.
+				var troll: float = _sstep((ru - 0.06) / 0.16) * (1.0 - _sstep((ru - 0.78) / 0.16))
+				vm_pos += Vector3(0.030 * troll, 0.010 * troll, 0.012 * troll)
+				vm_rot += Vector3(deg_to_rad(-3.0) * troll, deg_to_rad(-6.0) * troll, deg_to_rad(-30.0) * troll)
+				var slide: float = _sstep((ru - 0.18) / 0.22)
+				var back: float = _sstep((ru - 0.44) / 0.22)
+				var reach: float = _sstep((ru - 0.10) / 0.12) * (1.0 - _sstep((ru - 0.76) / 0.14))
+				var tube_target: Vector3 = MAG_BASE + Vector3(0.020, 0.075 - 0.020 * slide, -0.180 * (slide - back))
+				hand_pos = hand_pos.lerp(tube_target, reach)
+				hand_rot = Vector3(deg_to_rad(-30.0), deg_to_rad(-12.0), deg_to_rad(-20.0)) * reach
+			_:
+				# KESTREL: box-magazine drop / off-screen beat / fresh mag up /
+				# seat / hand back to grip.
+				var drop := _sstep((ru - 0.09) / 0.20)
+				var rise := _sstep((ru - 0.48) / 0.20)
+				var carried := drop * (1.0 - rise)
+				var seat := _sstep((ru - 0.70) / 0.045) * (1.0 - _sstep((ru - 0.745) / 0.055))
+				# 0.48 local dropped the magazine 24 cm below the well, clear off the
+				# bottom edge where the whole swap happened unseen; 0.16 keeps the drop
+				# and the fresh magazine rise in frame.
+				var mag_pos := MAG_BASE + Vector3(-0.045 * carried, -0.12 * carried + 0.012 * seat, 0.0)
+				var mag_rot := Vector3(deg_to_rad(16.0) * carried, 0.0, deg_to_rad(-7.0) * carried)
+				if mag_root != null:
+					mag_root.position = mag_pos
+					mag_root.rotation = mag_rot
+				var grip_w: float = _sstep((ru - 0.015) / 0.075) * (1.0 - _sstep((ru - 0.75) / 0.20))
+				# Palm sits on the right face of the magazine with the fingers wrapping
+				# around its camera side; a left offset hid it behind the left sleeve.
+				# Well right of the magazine and nearer the camera than the stock, or the
+				# swapping glove disappeared into the dark receiver behind the magazine.
+				var hand_target := mag_pos + Vector3(0.070, 0.010, 0.070)
+				hand_pos = hand_pos.lerp(hand_target, grip_w)
+				hand_rot = Vector3(deg_to_rad(-18.0), 0.0, deg_to_rad(14.0)) * grip_w
+				# Lower the rifle a touch while working the magazine.
+				var kwork: float = _sstep((ru - 0.05) / 0.12) * (1.0 - _sstep((ru - 0.84) / 0.12))
+				# Shifted right, lifted and canted: at rest the well sits behind the left
+				# sleeve and low in frame, and dropping it hid the magazine behind the HUD.
+				vm_pos += Vector3(0.085 * kwork, 0.085 * kwork, 0.050 * kwork)
+				vm_rot += Vector3(deg_to_rad(-5.0) * kwork, 0.0, deg_to_rad(14.0) * kwork)
 	else:
 		if bolt_timer > 0.0:
 			var bu: float = clampf(1.0 - bolt_timer / gun_bolt_time, 0.0, 1.0)

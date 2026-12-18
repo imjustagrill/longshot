@@ -8,33 +8,33 @@ extends RefCounted
 const GUNS := [
 	{
 		"id": "kestrel", "name": "KESTREL .308", "muzzle": 820.0, "drag_k": 0.0011,
-		"mag": 5, "bolt": 1.15, "reload": 2.0, "power": 1, "auto": false,
+		"mag": 5, "bolt": 1.15, "reload": 2.0, "power": 1, "auto": false, "anim": "mag",
 		"model": "", "len": 0.0, "cy": 0.0, "cz": 0.0, "my": -0.082, "mz": -1.20,
 		"note": "820 m/s bolt-action baseline",
 	},
 	{
 		"id": "badger", "name": "BADGER .243", "muzzle": 940.0, "drag_k": 0.0010,
-		"mag": 5, "bolt": 1.05, "reload": 2.1, "power": 1, "auto": false,
+		"mag": 4, "bolt": 1.05, "reload": 2.3, "power": 1, "auto": false, "anim": "top",
 		"model": "res://assets/guns/wood_sniper.glb", "len": 1.34, "cy": -0.088, "cz": -0.14, "my": -0.088, "mz": -0.81,
-		"note": "940 m/s bolt-action, flattest trajectory",
+		"note": "940 m/s bolt-action, 4-round stripper clip, flattest trajectory",
 	},
 	{
 		"id": "bruin", "name": "BRUIN .50", "muzzle": 850.0, "drag_k": 0.0012,
-		"mag": 5, "bolt": 1.60, "reload": 2.7, "power": 2, "auto": false,
+		"mag": 3, "bolt": 1.60, "reload": 2.9, "power": 2, "auto": false, "anim": "break",
 		"model": "res://assets/guns/anti_materiel.glb", "len": 1.56, "cy": -0.100, "cz": -0.16, "my": -0.100, "mz": -0.94,
-		"note": "850 m/s anti-materiel, body hits kill outright",
+		"note": "850 m/s anti-materiel, 3-round, body hits kill outright",
 	},
 	{
 		"id": "jackal", "name": "JACKAL 6.5", "muzzle": 800.0, "drag_k": 0.0011,
-		"mag": 10, "bolt": 0.38, "reload": 2.2, "power": 1, "auto": true,
+		"mag": 10, "bolt": 0.38, "reload": 1.5, "power": 1, "auto": true, "anim": "quick",
 		"model": "res://assets/guns/dmr_semi_auto.glb", "len": 1.30, "cy": -0.088, "cz": -0.12, "my": -0.088, "mz": -0.77,
-		"note": "800 m/s semi-auto, 10-round magazine",
+		"note": "800 m/s semi-auto, 10-round magazine, fast swap",
 	},
 	{
 		"id": "trapper", "name": "TRAPPER .30", "muzzle": 720.0, "drag_k": 0.0013,
-		"mag": 5, "bolt": 1.10, "reload": 2.0, "power": 1, "auto": false,
+		"mag": 6, "bolt": 1.10, "reload": 2.4, "power": 1, "auto": false, "anim": "tube",
 		"model": "res://assets/guns/wood_stock.glb", "len": 1.30, "cy": -0.084, "cz": -0.12, "my": -0.084, "mz": -0.77,
-		"note": "720 m/s classic, most drop and wind drift",
+		"note": "720 m/s lever-action, 6-round tube, most drop and drift",
 	},
 ]
 
