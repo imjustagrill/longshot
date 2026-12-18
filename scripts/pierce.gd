@@ -1,21 +1,23 @@
 extends RefCounted
-# Real impact geometry: plates, backing plates and scored rings are built as
-# subdivided meshes, and a hit removes the cells inside an irregular hole
-# (through-hole for penetrable plates, recessed crater for armour/concrete)
-# and builds the torn wall of the plate thickness inside the opening. The hole
-# is actual missing geometry, so the range backdrop and sky show through it.
+# Real impact geometry: plates, backing plates and scored rings are meshes
+# carved by an analytic hole outline. Each grid cell is clipped against the
+# signed distance of the hole (not just dropped whole), so the torn edge is a
+# smooth curve at any zoom, and the wall through the plate thickness is a
+# tube ribbon along the same outline (flaring on the spalled exit side).
 
-const CELL := 0.022
-const DISC_SEGS := 44
+const CELL := 0.011
+const DISC_SEGS := 96
+const DISC_RSTEP := 0.011
+const WALL_SEGS := 72
 
 
 static func make_hole(c: Vector2, r: float, blind: bool, depth: float) -> Dictionary:
 	return {
 		"c": c,
 		"r": r,
-		"a": [randf_range(0.10, 0.20), randf_range(0.07, 0.14), randf_range(0.04, 0.09)],
-		"f": [float(rndi(2, 3)), float(rndi(4, 6)), float(rndi(7, 10))],
-		"p": [randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU)],
+		"a": [randf_range(0.08, 0.16), randf_range(0.06, 0.12), randf_range(0.03, 0.07), randf_range(0.015, 0.04)],
+		"f": [float(rndi(2, 3)), float(rndi(4, 6)), float(rndi(7, 10)), float(rndi(11, 17))],
+		"p": [randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU)],
 		"blind": blind,
 		"depth": depth,
 	}
@@ -31,22 +33,28 @@ static func hole_r(h: Dictionary, ang: float) -> float:
 	var ph: Array = h["p"]
 	var k := 1.0 + float(amp[0]) * sin(ang * float(frq[0]) + float(ph[0])) \
 		+ float(amp[1]) * sin(ang * float(frq[1]) + float(ph[1])) \
-		+ float(amp[2]) * sin(ang * float(frq[2]) + float(ph[2]))
-	return float(h["r"]) * maxf(0.45, k)
+		+ float(amp[2]) * sin(ang * float(frq[2]) + float(ph[2])) \
+		+ float(amp[3]) * sin(ang * float(frq[3]) + float(ph[3]))
+	return float(h["r"]) * maxf(0.5, k)
 
 
-static func inside(holes: Array, x: float, y: float, back: bool, spall: float) -> bool:
+static func sdf(holes: Array, p: Vector2, back: bool, spall: float) -> float:
+	# Signed distance to the nearest hole edge, negative inside the removed
+	# region. Back faces ignore blind craters and use the spall radius.
+	var best: float = 1e9
 	for h in holes:
 		if back and bool(h["blind"]):
 			continue
-		var dx: float = x - float(h["c"].x)
-		var dy: float = y - float(h["c"].y)
+		var c: Vector2 = h["c"]
+		var dx: float = p.x - c.x
+		var dy: float = p.y - c.y
 		var rr: float = hole_r(h, atan2(dy, dx))
 		if back:
 			rr *= spall
-		if dx * dx + dy * dy < rr * rr:
-			return true
-	return false
+		var d: float = sqrt(dx * dx + dy * dy) - rr
+		if d < best:
+			best = d
+	return best
 
 
 static func _v(st: SurfaceTool, p: Vector3, n: Vector3) -> void:
@@ -54,17 +62,68 @@ static func _v(st: SurfaceTool, p: Vector3, n: Vector3) -> void:
 	st.add_vertex(p)
 
 
+static func _tri_n(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, hint: Vector3) -> void:
+	var n: Vector3 = (b - a).cross(c - a)
+	if n.length_squared() < 1e-16:
+		return
+	if n.dot(hint) < 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+		n = -n
+	n = n.normalized()
+	# Godot front faces are clockwise from the viewer: reverse the CCW order.
+	_v(st, a, n)
+	_v(st, c, n)
+	_v(st, b, n)
+
+
 static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector3) -> void:
+	# Quad whose +Z-facing normal is (b-a)x(c-a); kept for the box sides.
 	var n: Vector3 = (b - a).cross(c - a).normalized()
-	# Godot front faces are clockwise from the viewer: our quads arrive
-	# counter-clockwise about the +Z normal, so emit them reversed or every
-	# plate face is back-face culled and the target turns invisible.
 	_v(st, a, n)
 	_v(st, c, n)
 	_v(st, b, n)
 	_v(st, a, n)
 	_v(st, d, n)
 	_v(st, c, n)
+
+
+static func _face_quad(st: SurfaceTool, p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, z: float, hint: Vector3, holes: Array, back: bool, spall: float) -> void:
+	# Emits the part of a cell quad that lies outside every hole, clipping the
+	# polygon at the analytic edge (linear crossing along each cell edge, so
+	# neighbouring cells stay watertight).
+	var pts: Array = [p0, p1, p2, p3]
+	var val: Array = []
+	var nin := 0
+	for q in pts:
+		var d: float = sdf(holes, q, back, spall)
+		val.append(d)
+		if d < 0.0:
+			nin += 1
+	if nin == 0:
+		_tri_n(st, Vector3(p0.x, p0.y, z), Vector3(p1.x, p1.y, z), Vector3(p2.x, p2.y, z), hint)
+		_tri_n(st, Vector3(p0.x, p0.y, z), Vector3(p2.x, p2.y, z), Vector3(p3.x, p3.y, z), hint)
+		return
+	if nin == 4:
+		return
+	var out: Array = []
+	for i in 4:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % 4]
+		var va: float = val[i]
+		var vb: float = val[(i + 1) % 4]
+		if va >= 0.0:
+			out.append(a)
+		if (va >= 0.0) != (vb >= 0.0):
+			out.append(a.lerp(b, clampf(va / (va - vb), 0.0, 1.0)))
+	if out.size() < 3:
+		return
+	var v3: Array = []
+	for q in out:
+		v3.append(Vector3(q.x, q.y, z))
+	for k in range(1, v3.size() - 1):
+		_tri_n(st, v3[0], v3[k], v3[k + 1], hint)
 
 
 static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
@@ -76,93 +135,58 @@ static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
 	var ny: int = maxi(1, int(ceil(size.y / CELL)))
 	var cw: float = size.x / float(nx)
 	var ch: float = size.y / float(ny)
-	var fx := func(i: int) -> float: return -hx + float(i) * cw
-	var fy := func(j: int) -> float: return -hy + float(j) * ch
-	var front_rm := []
-	var back_rm := []
-	var blind_holes: Array = []
-	for h in holes:
-		if bool(h["blind"]):
-			blind_holes.append(h)
-	# Front cells removed by any hole; back cells by through holes only.
-	for j in ny:
-		var row_f: Array = []
-		var row_b: Array = []
-		for i in nx:
-			var cx: float = -hx + (float(i) + 0.5) * cw
-			var cy: float = -hy + (float(j) + 0.5) * ch
-			row_f.append(inside(holes, cx, cy, false, 1.0))
-			row_b.append(inside(holes, cx, cy, true, spall))
-		front_rm.append(row_f)
-		back_rm.append(row_b)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	# Front (+Z) and back (-Z) faces.
+	var zp := Vector3(0.0, 0.0, 1.0)
+	var zm := Vector3(0.0, 0.0, -1.0)
 	for j in ny:
 		for i in nx:
-			var x0: float = fx.call(i)
-			var x1: float = fx.call(i + 1)
-			var y0: float = fy.call(j)
-			var y1: float = fy.call(j + 1)
-			if not bool(front_rm[j][i]):
-				_quad(st, Vector3(x0, y0, hz), Vector3(x1, y0, hz), Vector3(x1, y1, hz), Vector3(x0, y1, hz))
-			if not bool(back_rm[j][i]):
-				_quad(st, Vector3(x1, y0, -hz), Vector3(x0, y0, -hz), Vector3(x0, y1, -hz), Vector3(x1, y1, -hz))
+			var x0: float = -hx + float(i) * cw
+			var x1: float = x0 + cw
+			var y0: float = -hy + float(j) * ch
+			var y1: float = y0 + ch
+			var a := Vector2(x0, y0)
+			var b := Vector2(x1, y0)
+			var c := Vector2(x1, y1)
+			var d := Vector2(x0, y1)
+			_face_quad(st, a, b, c, d, hz, zp, holes, false, spall)
+			_face_quad(st, b, a, d, c, -hz, zm, holes, true, spall)
 	# Outer sides.
 	_quad(st, Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz))
 	_quad(st, Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz))
 	_quad(st, Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz))
 	_quad(st, Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz))
 	var skin: ArrayMesh = st.commit()
-	# Core: torn thickness walls around every removed cell edge, plus the
-	# recessed floor of blind craters.
+	# Core: tube wall along each hole outline from the front face through the
+	# thickness, flaring to r*spall at the exit, plus the floor of blind craters.
 	var ct := SurfaceTool.new()
 	ct.begin(Mesh.PRIMITIVE_TRIANGLES)
-	for j in ny:
-		for i in nx:
-			var x0: float = fx.call(i)
-			var x1: float = fx.call(i + 1)
-			var y0: float = fy.call(j)
-			var y1: float = fy.call(j + 1)
-			# Front boundary walls: kept cell whose neighbour is removed.
-			if not bool(front_rm[j][i]):
-				var bottom: float = -hz
-				for h in blind_holes:
-					var dx: float = (x0 + x1) * 0.5 - float(h["c"].x)
-					var dy: float = (y0 + y1) * 0.5 - float(h["c"].y)
-					if dx * dx + dy * dy < pow(float(h["r"]) * 2.0, 2.0):
-						bottom = maxf(bottom, hz - float(h["depth"]))
-				if j > 0 and bool(front_rm[j - 1][i]):
-					_quad(ct, Vector3(x0, y1, hz), Vector3(x1, y1, hz), Vector3(x1, y1, bottom), Vector3(x0, y1, bottom))
-				if j < ny - 1 and bool(front_rm[j + 1][i]):
-					_quad(ct, Vector3(x1, y0, hz), Vector3(x0, y0, hz), Vector3(x0, y0, bottom), Vector3(x1, y0, bottom))
-				if i > 0 and bool(front_rm[j][i - 1]):
-					_quad(ct, Vector3(x0, y0, hz), Vector3(x0, y1, hz), Vector3(x0, y1, bottom), Vector3(x0, y0, bottom))
-				if i < nx - 1 and bool(front_rm[j][i + 1]):
-					_quad(ct, Vector3(x1, y1, hz), Vector3(x1, y0, hz), Vector3(x1, y0, bottom), Vector3(x1, y1, bottom))
-			# Back boundary walls for through-holes (spalled exit side).
-			if not bool(back_rm[j][i]):
-				if j > 0 and bool(back_rm[j - 1][i]):
-					_quad(ct, Vector3(x1, y1, -hz), Vector3(x0, y1, -hz), Vector3(x0, y1, hz), Vector3(x1, y1, hz))
-				if j < ny - 1 and bool(back_rm[j + 1][i]):
-					_quad(ct, Vector3(x0, y0, -hz), Vector3(x1, y0, -hz), Vector3(x1, y0, hz), Vector3(x0, y0, hz))
-				if i > 0 and bool(back_rm[j][i - 1]):
-					_quad(ct, Vector3(x0, y1, -hz), Vector3(x0, y0, -hz), Vector3(x0, y0, hz), Vector3(x0, y1, hz))
-				if i < nx - 1 and bool(back_rm[j][i + 1]):
-					_quad(ct, Vector3(x1, y0, -hz), Vector3(x1, y1, -hz), Vector3(x1, y1, hz), Vector3(x1, y0, hz))
-	# Crater floors: jagged fans at the blind depth, facing +Z.
-	for h in blind_holes:
-		var zf: float = hz - float(h["depth"])
-		var c: Vector2 = h["c"]
-		var segs: int = 24
-		for s in segs:
-			var a0: float = TAU * float(s) / float(segs)
-			var a1: float = TAU * float(s + 1) / float(segs)
-			var r0: float = hole_r(h, a0) * 1.06 + CELL * 0.5
-			var r1: float = hole_r(h, a1) * 1.06 + CELL * 0.5
-			var p0 := Vector3(c.x + cos(a0) * r0, c.y + sin(a0) * r0, zf)
-			var p1 := Vector3(c.x + cos(a1) * r1, c.y + sin(a1) * r1, zf)
-			_quad(ct, Vector3(c.x, c.y, zf), p0, p1, p1)
+	for h in holes:
+		var c2: Vector2 = h["c"]
+		var is_blind: bool = bool(h["blind"])
+		var zb: float = (hz - float(h["depth"])) if is_blind else -hz
+		var bscale: float = 1.0 if is_blind else spall
+		for s in WALL_SEGS:
+			var a0: float = TAU * float(s) / float(WALL_SEGS)
+			var a1: float = TAU * float(s + 1) / float(WALL_SEGS)
+			var rt0: float = hole_r(h, a0)
+			var rt1: float = hole_r(h, a1)
+			# Tuck both rims 1.2 mm past the faces and 0.5 % inward so the
+			# tube hides the sub-pixel gap against the clipped skin edge.
+			var zt: float = hz + 0.0012
+			var zbo: float = zb - 0.0012 if not is_blind else zb
+			var t0 := Vector3(c2.x + cos(a0) * rt0 * 0.995, c2.y + sin(a0) * rt0 * 0.995, zt)
+			var t1 := Vector3(c2.x + cos(a1) * rt1 * 0.995, c2.y + sin(a1) * rt1 * 0.995, zt)
+			var b0 := Vector3(c2.x + cos(a0) * rt0 * bscale * 1.005, c2.y + sin(a0) * rt0 * bscale * 1.005, zbo)
+			var b1 := Vector3(c2.x + cos(a1) * rt1 * bscale * 1.005, c2.y + sin(a1) * rt1 * bscale * 1.005, zbo)
+			var inward := Vector3(c2.x - (t0.x + t1.x) * 0.5, c2.y - (t0.y + t1.y) * 0.5, 0.0)
+			# (t0,t1,b1,b0) — orientation resolved against the inward hint.
+			_tri_n(ct, t0, t1, b1, inward)
+			_tri_n(ct, t0, b1, b0, inward)
+			if is_blind:
+				# Floor fan closing the crater at the blind depth.
+				var f0 := Vector3(c2.x, c2.y, zb)
+				_tri_n(ct, f0, b0, b1, zp)
 	var core: ArrayMesh = ct.commit()
 	if core.get_surface_count() == 0:
 		core = null
@@ -170,25 +194,27 @@ static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
 
 
 static func _build_disc(radius: float, thick: float, holes: Array) -> ArrayMesh:
-	# Flat ring layer disc facing +Z with the hole mask removed.
+	# Flat ring layer disc facing +Z, cells clipped at the analytic hole edge.
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var rings: int = maxi(1, int(ceil(radius / 0.026)))
+	var zp := Vector3(0.0, 0.0, 1.0)
+	var rings: int = maxi(1, int(ceil(radius / DISC_RSTEP)))
+	var hz: float = thick * 0.5
 	for k in rings:
 		var r0: float = radius * float(k) / float(rings)
 		var r1: float = radius * float(k + 1) / float(rings)
 		for s in DISC_SEGS:
 			var a0: float = TAU * float(s) / float(DISC_SEGS)
 			var a1: float = TAU * float(s + 1) / float(DISC_SEGS)
-			var rc: float = (r0 + r1) * 0.5
-			var ac: float = (a0 + a1) * 0.5
-			if inside(holes, cos(ac) * rc, sin(ac) * rc, false, 1.0):
-				continue
-			_quad(st,
-				Vector3(cos(a0) * r0, sin(a0) * r0, thick * 0.5),
-				Vector3(cos(a0) * r1, sin(a0) * r1, thick * 0.5),
-				Vector3(cos(a1) * r1, sin(a1) * r1, thick * 0.5),
-				Vector3(cos(a1) * r0, sin(a1) * r0, thick * 0.5))
+			var p0 := Vector2(cos(a0) * r0, sin(a0) * r0)
+			var p1 := Vector2(cos(a0) * r1, sin(a0) * r1)
+			var p2 := Vector2(cos(a1) * r1, sin(a1) * r1)
+			var p3 := Vector2(cos(a1) * r0, sin(a1) * r0)
+			if holes.is_empty():
+				_tri_n(st, Vector3(p0.x, p0.y, hz), Vector3(p1.x, p1.y, hz), Vector3(p2.x, p2.y, hz), zp)
+				_tri_n(st, Vector3(p0.x, p0.y, hz), Vector3(p2.x, p2.y, hz), Vector3(p3.x, p3.y, hz), zp)
+			else:
+				_face_quad(st, p0, p1, p2, p3, hz, zp, holes, false, 1.0)
 	return st.commit()
 
 
