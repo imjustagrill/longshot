@@ -492,5 +492,20 @@ func run() -> void:
 	if tm.size() != kinds.size() or not bool(kinds["ply"]["penetrable"]) or bool(kinds["armor"]["penetrable"]) or v_ply <= v_pop or v_pop < 70.0:
 		fails += 1
 		print("SELFTEST FAIL: target kinds / penetration wrong")
+	# Target damage: a steel hit leaves permanent hole/dent/crack nodes parented
+	# to the target, and a .50 punches a bigger hole than a .308.
+	var dmg := Node3D.new()
+	host.add_child(dmg)
+	dmg.set_meta("kind", "armor")
+	host._apply_target_damage(dmg, Vector3(0.0, 1.2, 0.0), "steel", {"mass_g": 9.7})
+	var n308: int = dmg.get_child_count()
+	var r308: float = (dmg.get_child(0).mesh as CylinderMesh).top_radius
+	host._apply_target_damage(dmg, Vector3(0.0, 1.2, 0.0), "steel", {"mass_g": 42.0})
+	var r50: float = (dmg.get_child(n308).mesh as CylinderMesh).top_radius
+	print("selftest damage: %d nodes per steel hit | hole r .308 %.3f m, .50 %.3f m" % [n308, r308, r50])
+	if n308 < 4 or r50 <= r308:
+		fails += 1
+		print("SELFTEST FAIL: target damage marks missing or not mass-scaled")
+	dmg.queue_free()
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	host.get_tree().quit(0 if fails == 0 else 1)

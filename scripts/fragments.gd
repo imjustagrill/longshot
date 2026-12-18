@@ -107,7 +107,7 @@ static func spawn(host, pos: Vector3, normal: Vector3, incoming: Vector3, mass: 
 	var vcam: Camera3D = host.get_viewport().get_camera_3d()
 	if vcam != null:
 		cam_dist = pos.distance_to(vcam.global_position)
-	var vs: float = clampf(cam_dist / 8.0, 1.0, 200.0)
+	var vs: float = clampf(cam_dist / 24.0, 1.0, 60.0)
 	for p in parts:
 		if host.fragments.size() >= MAX_ALIVE:
 			break

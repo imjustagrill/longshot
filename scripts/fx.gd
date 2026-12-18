@@ -67,12 +67,16 @@ static func spawn_marker(host, pos: Vector3, surface: String = "steel") -> void:
 	# burst until it fills the whole screen.
 	var vcam: Camera3D = host.get_viewport().get_camera_3d()
 	var dist: float = pos.distance_to(vcam.global_position) if vcam != null else 100.0
-	var vs: float = clampf(dist / 2.0, 1.0, 400.0)
+	# Range/10 for sizes keeps the burst ~0.8 % of the view radius whether seen
+	# through the scope at 100 m or the chase cam at 2 m; speeds use a gentler
+	# range/60 so sparks and chips do not streak across the whole scope.
+	var vs: float = clampf(dist / 10.0, 1.0, 400.0)
+	var vsp: float = clampf(dist / 60.0, 0.35, 8.0)
 	if surface == "steel":
 		fx_ball(host, pos, 0.045 * vs, Color(1.0, 0.88, 0.50), 0.16, 3.6, 0.85, Vector3.ZERO, false, 0.0, 3.5)
 		for i in 16:
 			var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.0, 1.5), randf_range(-1.0, 1.0)).normalized()
-			fx_ball(host, pos, 0.012 * vs, Color(1.0, 0.76, 0.32), randf_range(0.28, 0.55), 0.55, 1.0, d * randf_range(2.5, 7.5) * vs, true, 0.55, 3.0)
+			fx_ball(host, pos, 0.012 * vs, Color(1.0, 0.76, 0.32), randf_range(0.28, 0.55), 0.55, 1.0, d * randf_range(2.5, 7.5) * vsp, true, 0.55, 3.0)
 	else:
 		var dust := Color(0.60, 0.53, 0.40)
 		var chip := Color(0.46, 0.40, 0.30)
@@ -87,13 +91,13 @@ static func spawn_marker(host, pos: Vector3, surface: String = "steel") -> void:
 		# eye, not just as loose chips.
 		fx_ball(host, pos, 0.035 * vs, Color(1.0, 0.95, 0.80), 0.12, 3.0, 0.80, Vector3.ZERO, false, 0.0, 2.6)
 		fx_ball(host, pos, 0.080 * vs, dust, 0.36, 4.2, 0.72, Vector3.ZERO, false, 0.0, 0.0)
-		fx_ball(host, pos, 0.050 * vs, dust.darkened(0.35), 0.26, 3.2, 0.70, Vector3(0, 0.25 * vs, 0), false, 0.0, 0.0)
+		fx_ball(host, pos, 0.050 * vs, dust.darkened(0.35), 0.26, 3.2, 0.70, Vector3(0, 0.25 * vsp, 0), false, 0.0, 0.0)
 		for i in 3:
 			var off := Vector3(randf_range(-0.04, 0.04), randf_range(-0.02, 0.06), randf_range(-0.04, 0.04)) * vs
-			fx_ball(host, pos + off, randf_range(0.04, 0.06) * vs, dust, randf_range(0.28, 0.42), 3.8, 0.60, Vector3(randf_range(-0.4, 0.4), randf_range(0.2, 0.6), randf_range(-0.4, 0.4)) * vs, false, 0.0, 0.0)
+			fx_ball(host, pos + off, randf_range(0.04, 0.06) * vs, dust, randf_range(0.28, 0.42), 3.8, 0.60, Vector3(randf_range(-0.4, 0.4), randf_range(0.2, 0.6), randf_range(-0.4, 0.4)) * vsp, false, 0.0, 0.0)
 		for i in 14:
 			var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.1, 1.4), randf_range(-1.0, 1.0)).normalized()
-			fx_ball(host, pos, 0.030 * vs, chip, randf_range(0.45, 0.80), 2.3, 0.50, d * randf_range(0.8, 2.4) * vs, true, 0.18, 0.0)
+			fx_ball(host, pos, 0.024 * vs, chip, randf_range(0.45, 0.80), 2.3, 0.50, d * randf_range(0.8, 2.4) * vsp, true, 0.18, 0.0)
 
 
 static func update_impacts(host, delta: float) -> void:
