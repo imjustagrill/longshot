@@ -657,3 +657,21 @@ every round drifted right and the HUD arrow never changed. Playtest report:
   Windsocks yaw with `-heading_at(t)` so they swing left/right/downrange.
 * Self-test now asserts the crosswind reaches both signs and the head/tail
   component reaches both signs over 80 s; gust-range floor eased 2.0 -> 1.9 m/s.
+
+## Credits
+
+### Audio
+
+| Asset | Source | Author | Licence |
+| --- | --- | --- | --- |
+| `bolt_cycle.wav` — *Mosin Nagant Bolt Action Cycle* | <https://freesound.org/people/Zott820/sounds/370345/> (Freesound 370345) | Zott820 | CC0 / public domain |
+| `reload_cycle.wav` — *Bolt Action Rifle Reload* | <https://freesound.org/people/AugustSandberg/sounds/508747/> (Freesound 508747) | AugustSandberg | CC0 / public domain |
+
+Both recordings are used under CC0 / public domain; CC0 does not require
+attribution legally, but credit is given here and is required in a shipped
+game's credits screen. All other audio (`sniper_shot.wav` and the four
+`impact_*.wav` files) is synthesized in-repo with stdlib Python and has no
+third-party source (see the Audio sections above).
+
+The game also needs these credits in a shipped credits screen — the in-game
+credits UI is not built yet.
