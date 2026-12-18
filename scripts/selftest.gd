@@ -470,9 +470,26 @@ func run() -> void:
 		mags[int(Ld.gun(gi)["mag"])] = true
 		anims[str(Ld.gun(gi).get("anim", ""))] = true
 	print("selftest loadout: mag counts %s | reload anims %s" % [str(mags.keys()), str(anims.keys())])
-	if mags.size() != Ld.GUNS.size() or anims.size() != Ld.GUNS.size() or not mags.has(5):
+	# Anim names may repeat: every rifle model is a box-magazine gun, so the
+	# old unique top/break/tube moves (which matched no model) were removed.
+	if mags.size() != Ld.GUNS.size() or not mags.has(5):
 		fails += 1
-		print("SELFTEST FAIL: rifles share a magazine count or reload animation")
+		print("SELFTEST FAIL: rifles share a magazine count")
+	# Each GLB rifle must expose the magazine + action nodes the reload drives.
+	var GS = load("res://scripts/gun_skin.gd")
+	for gi in Ld.GUNS.size():
+		var gd: Dictionary = Ld.gun(gi)
+		if str(gd["model"]) == "":
+			continue
+		var sk = GS.new()
+		sk.build(str(gd["model"]), float(gd["len"]), Vector3(0.0, float(gd["cy"]), float(gd["cz"])))
+		var before: Vector3 = sk._center(sk.mag_node) if sk.mag_node != null else Vector3.ZERO
+		sk.pose(Vector3(0.0, -0.1, 0.0), Vector3.ZERO, 0.0)
+		var moved: float = before.y - (sk._center(sk.mag_node).y if sk.mag_node != null else before.y)
+		if sk.mag_node == null or sk.act_node == null or absf(moved - 0.1) > 0.01:
+			fails += 1
+			print("SELFTEST FAIL: %s reload can't drive its magazine/bolt (moved %.3f)" % [gd["id"], moved])
+		sk.free()
 	# The zero solver must still converge for the slow subsonic round at 800 m
 	# (it needs ~0.154 rad and 7.7 s; the old 0.08 rad / 6 s caps left it ~52 m low).
 	var za_sub: float = Ballistics.zero_angle(Ld.speed(gk, sub), 800.0, Vector3.ZERO, Ld.drag_k(gk, sub))

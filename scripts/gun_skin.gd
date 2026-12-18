@@ -8,6 +8,16 @@ extends Node3D
 var _inst: Node3D
 var _path := ""
 var _len := 0.0
+# The rifle GLBs ship a separate "magazine" node and a "bolt" (bolt guns) or
+# "charge" (semi-auto charging handle) node. Reloads used to animate only the
+# hidden procedural Kestrel magazine, so on every GLB rifle the real magazine
+# never moved and the glove pawed at empty air (user report 2026-12-18).
+var mag_node: Node3D
+var act_node: Node3D
+var mag_center := Vector3.ZERO  # viewmodel-space centre of the magazine at rest
+var act_center := Vector3.ZERO  # viewmodel-space centre of the bolt/handle at rest
+var _mag_rest := Transform3D.IDENTITY
+var _act_rest := Transform3D.IDENTITY
 
 
 func build(path: String, target_len: float, center: Vector3) -> void:
@@ -36,7 +46,14 @@ func build(path: String, target_len: float, center: Vector3) -> void:
 		var mi := n as MeshInstance3D
 		if mi == null or mi.mesh == null:
 			continue
-		var rel: Transform3D = inst.global_transform.affine_inverse() * mi.global_transform
+		# Local-transform chain, not global_transform: also valid before the
+		# skin is in the tree (selftest builds it detached).
+		var rel: Transform3D = Transform3D.IDENTITY
+		var nn: Node = mi
+		while nn != null and nn != inst:
+			if nn is Node3D:
+				rel = (nn as Node3D).transform * rel
+			nn = nn.get_parent()
 		var b: AABB = rel * mi.mesh.get_aabb()
 		box = b if first else box.merge(b)
 		first = false
@@ -49,3 +66,49 @@ func build(path: String, target_len: float, center: Vector3) -> void:
 		var m := n as MeshInstance3D
 		if m != null:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mag_node = inst.find_child("magazine", true, false) as Node3D
+	act_node = inst.find_child("bolt", true, false) as Node3D
+	if act_node == null:
+		act_node = inst.find_child("charge", true, false) as Node3D
+	if mag_node != null:
+		_mag_rest = mag_node.transform
+		mag_center = _center(mag_node)
+	if act_node != null:
+		_act_rest = act_node.transform
+		act_center = _center(act_node)
+
+
+# Transform of n relative to this skin, built from local transforms so it also
+# works before the node is in the tree (selftest).
+func _rel(n: Node) -> Transform3D:
+	var t := Transform3D.IDENTITY
+	while n != null and n != self:
+		if n is Node3D:
+			t = (n as Node3D).transform * t
+		n = n.get_parent()
+	return t
+
+
+func _center(n: Node3D) -> Vector3:
+	var box := AABB()
+	var first := true
+	for c in n.find_children("*", "MeshInstance3D", true, false):
+		var mi := c as MeshInstance3D
+		if mi == null or mi.mesh == null:
+			continue
+		var b: AABB = _rel(mi) * mi.mesh.get_aabb()
+		box = b if first else box.merge(b)
+		first = false
+	return _rel(n).origin if first else box.get_center()
+
+
+## Pose the real parts. mag_off/mag_rot are in viewmodel space (metres /
+## radians); act_back slides the bolt or charging handle toward the camera.
+func pose(mag_off: Vector3, mag_rot: Vector3, act_back: float) -> void:
+	if mag_node != null:
+		var pb: Basis = _rel(mag_node.get_parent()).basis
+		var r := Basis.from_euler(mag_rot)
+		mag_node.transform = Transform3D(pb.inverse() * r * pb * _mag_rest.basis, _mag_rest.origin + pb.inverse() * mag_off)
+	if act_node != null:
+		var ab: Basis = _rel(act_node.get_parent()).basis
+		act_node.transform = Transform3D(_act_rest.basis, _act_rest.origin + ab.inverse() * Vector3(0.0, 0.0, act_back))

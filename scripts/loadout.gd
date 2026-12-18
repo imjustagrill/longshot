@@ -14,13 +14,13 @@ const GUNS := [
 	},
 	{
 		"id": "badger", "name": "BADGER .243", "muzzle": 940.0, "drag_k": 0.0010,
-		"mag": 4, "bolt": 1.05, "reload": 2.3, "power": 1, "auto": false, "anim": "top", "mass_g": 3.9,
+		"mag": 4, "bolt": 1.05, "reload": 2.3, "power": 1, "auto": false, "anim": "mag", "mass_g": 3.9,
 		"model": "res://assets/guns/wood_sniper.glb", "len": 1.34, "cy": -0.088, "cz": -0.14, "my": -0.088, "mz": -0.81,
-		"note": "940 m/s bolt-action, 4-round stripper clip, flattest trajectory",
+		"note": "940 m/s bolt-action, 4-round box magazine, flattest trajectory",
 	},
 	{
 		"id": "bruin", "name": "BRUIN .50", "muzzle": 850.0, "drag_k": 0.0012,
-		"mag": 3, "bolt": 1.60, "reload": 2.9, "power": 2, "auto": false, "anim": "break", "mass_g": 42.0,
+		"mag": 3, "bolt": 1.60, "reload": 2.9, "power": 2, "auto": false, "anim": "heavy", "mass_g": 42.0,
 		"model": "res://assets/guns/anti_materiel.glb", "len": 1.56, "cy": -0.100, "cz": -0.16, "my": -0.100, "mz": -0.94,
 		"note": "850 m/s anti-materiel, 3-round, body hits kill outright",
 	},
@@ -32,9 +32,9 @@ const GUNS := [
 	},
 	{
 		"id": "trapper", "name": "TRAPPER .30", "muzzle": 720.0, "drag_k": 0.0013,
-		"mag": 6, "bolt": 1.10, "reload": 2.4, "power": 1, "auto": false, "anim": "tube", "mass_g": 10.0,
+		"mag": 6, "bolt": 1.10, "reload": 2.4, "power": 1, "auto": false, "anim": "mag", "mass_g": 10.0,
 		"model": "res://assets/guns/wood_stock.glb", "len": 1.30, "cy": -0.084, "cz": -0.12, "my": -0.084, "mz": -0.77,
-		"note": "720 m/s lever-action, 6-round tube, most drop and drift",
+		"note": "720 m/s bolt-action, 6-round box magazine, most drop and drift",
 	},
 ]
 

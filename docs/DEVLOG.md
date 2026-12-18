@@ -669,3 +669,9 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
   round-trip miss went 9.6 cm -> 0.0 cm; 200 m live shot now reports 657 m/s
   impact speed (was 501 m/s exit speed).
 
+
+## Reload fix: animate the real rifle parts (2026-12-18)
+
+- Every GLB rifle (Badger, Bruin, Jackal, Trapper) used to animate the hidden procedural Kestrel magazine, so the real magazine never moved and the glove reached for empty air.
+- `gun_skin.gd` now finds each model's own `magazine` and `bolt`/`charge` nodes. The reload drops and seats that magazine, then racks the bolt/handle to chamber a round. Bolt cycles between shots reach for the model's bolt too.
+- All four models have detachable box magazines, so the stripper-clip (Badger), side-load (Bruin) and lever-tube (Trapper) moves were removed. Badger and Trapper use the Kestrel mag swap. Bruin gets a heavier "heavy" variant: deeper drop, less cant, harder seat. Jackal keeps its fast swap.
