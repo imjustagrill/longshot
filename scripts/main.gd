@@ -530,6 +530,9 @@ var reload_pending := false
 var sway_t := 0.0
 var aiming := false
 var bullet_cam := true
+# Mouse look multiplier from the Settings panel (0.5x/0.75x/1x/1.5x). BASE_SENS
+# itself is frozen; this starts at 1.0 so the selftest baseline is unchanged.
+var sens_scale := 1.0
 var scope_tight := false
 var _was_captured := false
 var _bolt_sfx_done := false
@@ -2874,6 +2877,7 @@ func _apply_menu_settings() -> void:
 		return
 	Wind.scale = menu.wind_scale()
 	bullet_cam = bool(menu.values["bullet_cam"])
+	sens_scale = menu.sens_scale()
 
 
 func _on_menu_setting_changed(_key: String, _value) -> void:
@@ -3531,7 +3535,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if test_mode:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sens := BASE_SENS * (cam.fov / HIP_FOV)
+		var sens := BASE_SENS * sens_scale * (cam.fov / HIP_FOV)
 		yaw -= event.relative.x * sens
 		pitch -= event.relative.y * sens
 		pitch = clamp(pitch, -1.35, 1.35)
@@ -4696,6 +4700,39 @@ func _run_selftest() -> void:
 	print("selftest wind: %.2f m/s along +X  (trend %s)" % [wind.x, Wind.trend_at(_wind_time)])
 	if wind != Vector3(Wind.BASE_SPEED, 0.0, 0.0):
 		fails += 1
+
+	# Settings helpers from menu.gd: the sensitivity multiplier must be neutral
+	# in test mode, BASE_SENS must stay the frozen 0.0022, and the master-bus
+	# volume mapping must give 0 dB at 100 % and the -80 dB mute floor at 0 %.
+	var mp = MenuScript.new()
+	var db100: float = mp.volume_db_at(0)
+	var db60: float = mp.volume_db_at(1)
+	var db30: float = mp.volume_db_at(2)
+	var db0: float = mp.volume_db_at(3)
+	# Walk the four sensitivity steps through the real accessor and restore the
+	# default so the orphan probe leaves no state behind.
+	var sens_seen := []
+	for si in 4:
+		mp.values["sens"] = si
+		sens_seen.append(mp.sens_scale())
+	mp.values["sens"] = 2
+	var sens_ok := sens_seen.size() == 4 and absf(float(sens_seen[0]) - 0.5) < 0.0001 and absf(float(sens_seen[1]) - 0.75) < 0.0001 and absf(float(sens_seen[2]) - 1.0) < 0.0001 and absf(float(sens_seen[3]) - 1.5) < 0.0001
+	print("selftest settings: sens_scale %.2f steps %s, volume 100%% %.2f dB, 60%% %.2f dB, 30%% %.2f dB, 0%% %.2f dB, fullscreen_allowed %s" % [
+		sens_scale, str(sens_seen), db100, db60, db30, db0, str(mp.fullscreen_allowed()),
+	])
+	if absf(sens_scale - 1.0) > 0.0001 or absf(BASE_SENS - 0.0022) > 0.0000001:
+		fails += 1
+		print("SELFTEST FAIL: sensitivity default changed (sens_scale %.3f, BASE_SENS %.5f)" % [sens_scale, BASE_SENS])
+	if not sens_ok:
+		fails += 1
+		print("SELFTEST FAIL: sensitivity steps wrong %s" % str(sens_seen))
+	if absf(db100) > 0.001 or absf(db60 + 4.43697) > 0.01 or absf(db30 + 10.45757) > 0.01 or db0 > -60.0:
+		fails += 1
+		print("SELFTEST FAIL: volume dB mapping wrong")
+	if mp.fullscreen_allowed():
+		fails += 1
+		print("SELFTEST FAIL: fullscreen must be disabled in headless/web")
+	mp.free()
 
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	get_tree().quit(0 if fails == 0 else 1)

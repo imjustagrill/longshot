@@ -8,6 +8,15 @@ extends CanvasLayer
 const SETTINGS_PATH := "user://longshot.cfg"
 const WIND_LABELS := ["CALM", "LIGHT", "STANDARD", "GUSTY"]
 const WIND_SCALES := [0.0, 0.55, 1.0, 1.65]
+# Master-bus volume steps (index 0 = bus 0) with the 0 % step mapped to a
+# -80 dB floor instead of linear_to_db(0) = -inf.
+const VOL_LABELS := ["100 %", "60 %", "30 %", "0 %"]
+const VOL_PERCENT := [100, 60, 30, 0]
+const VOLUME_MUTE_DB := -80.0
+# Mouse look multipliers; main.gd multiplies BASE_SENS by the chosen scale.
+const SENS_LABELS := ["0.5x", "0.75x", "1x", "1.5x"]
+const SENS_SCALES := [0.5, 0.75, 1.0, 1.5]
+const SENS_DEFAULT := 2
 
 signal start_pressed
 signal course_pressed
@@ -18,7 +27,7 @@ signal restart_pressed
 signal main_menu_pressed
 signal setting_changed(key: String, value)
 
-var values := {"wind": 2, "bullet_cam": true}
+var values := {"wind": 2, "bullet_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT}
 var _screen := "main"
 var _return_to := "main"
 var _root: Control
@@ -35,6 +44,9 @@ var _retry_btn: Button
 var _retry_mode := "course"
 var _wind_btn: Button
 var _cam_btn: Button
+var _fs_btn: Button
+var _vol_btn: Button
+var _sens_btn: Button
 var _pause_title: Label
 
 
@@ -44,6 +56,9 @@ func _ready() -> void:
 	# exactly when the pause panel has to accept clicks.
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_load()
+	# Re-apply persisted system settings before the menu is ever shown.
+	apply_audio()
+	apply_fullscreen()
 	_build()
 	visible = false
 
@@ -54,17 +69,59 @@ func _load() -> void:
 		return
 	values["wind"] = clampi(int(cfg.get_value("game", "wind", 2)), 0, WIND_LABELS.size() - 1)
 	values["bullet_cam"] = bool(cfg.get_value("game", "bullet_cam", true))
+	values["fullscreen"] = bool(cfg.get_value("game", "fullscreen", false))
+	values["volume"] = clampi(int(cfg.get_value("game", "volume", 0)), 0, VOL_LABELS.size() - 1)
+	values["sens"] = clampi(int(cfg.get_value("game", "sens", SENS_DEFAULT)), 0, SENS_SCALES.size() - 1)
 
 
 func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("game", "wind", int(values["wind"]))
 	cfg.set_value("game", "bullet_cam", bool(values["bullet_cam"]))
+	cfg.set_value("game", "fullscreen", bool(values["fullscreen"]))
+	cfg.set_value("game", "volume", int(values["volume"]))
+	cfg.set_value("game", "sens", int(values["sens"]))
 	cfg.save(SETTINGS_PATH)
 
 
 func wind_scale() -> float:
 	return float(WIND_SCALES[clampi(int(values["wind"]), 0, WIND_SCALES.size() - 1)])
+
+
+func sens_scale() -> float:
+	return float(SENS_SCALES[clampi(int(values["sens"]), 0, SENS_SCALES.size() - 1)])
+
+
+func is_fullscreen() -> bool:
+	return bool(values["fullscreen"])
+
+
+func volume_db_at(idx: int) -> float:
+	var pct := float(VOL_PERCENT[clampi(idx, 0, VOL_PERCENT.size() - 1)])
+	if pct <= 0.0:
+		return VOLUME_MUTE_DB
+	return linear_to_db(pct / 100.0)
+
+
+func volume_db() -> float:
+	return volume_db_at(int(values["volume"]))
+
+
+func fullscreen_allowed() -> bool:
+	# Browsers own their window, so the WASM build must never call the window
+	# mode API; the headless server has no window to configure either.
+	return not OS.has_feature("web") and DisplayServer.get_name() != "headless"
+
+
+func apply_audio() -> void:
+	AudioServer.set_bus_volume_db(0, volume_db())
+
+
+func apply_fullscreen() -> void:
+	if not fullscreen_allowed():
+		return
+	var mode := DisplayServer.WINDOW_MODE_FULLSCREEN if is_fullscreen() else DisplayServer.WINDOW_MODE_WINDOWED
+	DisplayServer.window_set_mode(mode)
 
 
 func retry_mode() -> String:
@@ -245,9 +302,11 @@ func _build_pause(p: Control) -> void:
 
 
 func _build_settings(p: Control) -> void:
+	# Card grew from 486 to 552 tall (top moved up 118 -> 84) to hold five
+	# setting rows without the hint or BACK button overflowing the panel.
 	var card := Panel.new()
-	card.position = Vector2(410, 118)
-	card.size = Vector2(460, 486)
+	card.position = Vector2(410, 84)
+	card.size = Vector2(460, 552)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", _flat_style(Color(0.028, 0.042, 0.052, 0.96), Color(0.72, 0.65, 0.46, 0.55)))
 	p.add_child(card)
@@ -261,20 +320,30 @@ func _build_settings(p: Control) -> void:
 	var box := VBoxContainer.new()
 	box.position = Vector2(48, 132)
 	box.size = Vector2(364, 0)
-	box.add_theme_constant_override("separation", 10)
+	box.add_theme_constant_override("separation", 8)
 	card.add_child(box)
+	# Five 46 px rows with 8 px gaps: 132 + 5*46 + 4*8 = 394.
 	_wind_btn = _button("", false)
 	_wind_btn.pressed.connect(_cycle_wind)
 	box.add_child(_wind_btn)
 	_cam_btn = _button("", false)
 	_cam_btn.pressed.connect(_toggle_cam)
 	box.add_child(_cam_btn)
-	var hint := _label(card, Vector2(48, 254), "Wind scales the same model the flags, the HUD and the\nround use; CALM turns it off entirely, GUSTY doubles the\nswing. Bullet follow only sets the default — [B] still\ntoggles it any time.", 14, Color(0.70, 0.76, 0.76))
+	_fs_btn = _button("", false)
+	_fs_btn.pressed.connect(_toggle_fullscreen)
+	box.add_child(_fs_btn)
+	_vol_btn = _button("", false)
+	_vol_btn.pressed.connect(_cycle_volume)
+	box.add_child(_vol_btn)
+	_sens_btn = _button("", false)
+	_sens_btn.pressed.connect(_cycle_sens)
+	box.add_child(_sens_btn)
+	var hint := _label(card, Vector2(48, 406), "Wind scales the same model the flags, the HUD and the\nround use. Every option saves to longshot.cfg and\napplies at once; fullscreen is desktop-only (the\nbrowser owns its window).", 13, Color(0.70, 0.76, 0.76))
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	hint.size = Vector2(364, 100)
+	hint.size = Vector2(364, 76)
 	var back := _button("BACK", true)
 	back.pressed.connect(func(): _show_screen(_return_to))
-	back.position = Vector2(48, 404)
+	back.position = Vector2(48, 492)
 	back.size = Vector2(364, 44)
 	card.add_child(back)
 	_refresh_setting_labels()
@@ -409,11 +478,45 @@ func _toggle_cam() -> void:
 	setting_changed.emit("bullet_cam", values["bullet_cam"])
 
 
+func _toggle_fullscreen() -> void:
+	if not fullscreen_allowed():
+		return
+	values["fullscreen"] = not bool(values["fullscreen"])
+	_save()
+	apply_fullscreen()
+	_refresh_setting_labels()
+	setting_changed.emit("fullscreen", values["fullscreen"])
+
+
+func _cycle_volume() -> void:
+	values["volume"] = (int(values["volume"]) + 1) % VOL_LABELS.size()
+	_save()
+	apply_audio()
+	_refresh_setting_labels()
+	setting_changed.emit("volume", values["volume"])
+
+
+func _cycle_sens() -> void:
+	values["sens"] = (int(values["sens"]) + 1) % SENS_SCALES.size()
+	_save()
+	_refresh_setting_labels()
+	setting_changed.emit("sens", values["sens"])
+
+
 func _refresh_setting_labels() -> void:
 	if _wind_btn != null:
 		_wind_btn.text = "WIND    ·    %s" % _wind_arrow()
 	if _cam_btn != null:
 		_cam_btn.text = "BULLET FOLLOW    ·    %s" % ("ON" if bool(values["bullet_cam"]) else "OFF")
+	if _fs_btn != null:
+		if fullscreen_allowed():
+			_fs_btn.text = "FULLSCREEN    ·    %s" % ("ON" if bool(values["fullscreen"]) else "OFF")
+		else:
+			_fs_btn.text = "FULLSCREEN    ·    BROWSER DEFAULT"
+	if _vol_btn != null:
+		_vol_btn.text = "MASTER VOLUME    ·    %s" % VOL_LABELS[clampi(int(values["volume"]), 0, VOL_LABELS.size() - 1)]
+	if _sens_btn != null:
+		_sens_btn.text = "MOUSE SENSITIVITY    ·    %s" % SENS_LABELS[clampi(int(values["sens"]), 0, SENS_SCALES.size() - 1)]
 
 
 func _wind_arrow() -> String:
