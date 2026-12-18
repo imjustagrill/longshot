@@ -166,56 +166,17 @@ func run() -> void:
 	await host.get_tree().physics_frame
 	await host.get_tree().process_frame
 	await host.get_tree().process_frame
-	# --- Infiltration: rear approach, walkable route, arrival ----------------
-	if host.mission_phase != "climb":
-		print("SELFTEST FAIL: mission did not open in the climb phase (%s)" % host.mission_phase)
-		fails += 1
-	var climb_d: float = Vector2(host.player.position.x, host.player.position.z).distance_to(Vector2(0.0, 0.6))
-	print("mission climb: start (%.1f, %.2f, %.1f) phase %s, %.0f m to the perch, rear flank z %.0f" % [
-		host.player.position.x, host.player.position.y, host.player.position.z, host.mission_phase, climb_d, host.player.position.z,
+	# --- Open world: the valley opens as a free-roam drop on the perch --------
+	var pad_h: float = host._mission_height(0.0, 0.6)
+	var perch_d: float = Vector2(host.player.position.x, host.player.position.z).distance_to(Vector2(0.0, 0.6))
+	print("mission free roam: start (%.2f, %.2f, %.2f) phase %s, %.1f m off the pad centre, yaw %.2f pitch %.2f" % [
+		host.player.position.x, host.player.position.y, host.player.position.z, host.mission_phase, perch_d, host.yaw, host.pitch,
 	])
-	if climb_d < 100.0 or host.player.position.z < 40.0 or host.player.position.y > 20.0:
-		print("SELFTEST FAIL: climb start is not at the foot of the rear flank")
+	if host.mission_phase != "overwatch" or perch_d > 4.0 or absf(host.player.position.y - (pad_h + 0.25)) > 0.5 or absf(host.yaw) > 0.001 or absf(host.pitch + 0.10) > 0.001:
+		print("SELFTEST FAIL: mission did not open as a free-roam drop on the perch")
 		fails += 1
-	# Walking due north with no steering from the start must pass inside the
-	# arrival circle by a margin: the nearest the line gets to the pad centre is
-	# |CLIMB_START.x|, so it has to be well under CLIMB_ARRIVE_R.
-	if absf(host.CLIMB_START.x) > host.CLIMB_ARRIVE_R - 3.0:
-		print("SELFTEST FAIL: straight walk from the start grazes the arrival circle (min %.1f m vs r %.1f)" % [absf(host.CLIMB_START.x), host.CLIMB_ARRIVE_R])
-		fails += 1
-	# The route must be walkable: sample the stake trail every 1 m and take the
-	# steepest ground slope along or across it (the character's floor limit is
-	# 45 deg, so anything over 40 is a route that would stall or slide).
-	var max_slope := 0.0
-	var route_len := 0.0
-	for pi in host.CLIMB_PATH.size() - 1:
-		var pa: Vector2 = host.CLIMB_PATH[pi]
-		var pb: Vector2 = host.CLIMB_PATH[pi + 1]
-		var seg: float = pa.distance_to(pb)
-		route_len += seg
-		var pd: Vector2 = (pb - pa) / seg
-		var pn: Vector2 = Vector2(-pd.y, pd.x)
-		var psteps := int(seg)
-		for pk in psteps + 1:
-			var pp: Vector2 = pa + pd * (seg * float(pk) / float(psteps))
-			var sl1: float = absf(host._mission_height(pp.x + pd.x * 0.5, pp.y + pd.y * 0.5) - host._mission_height(pp.x - pd.x * 0.5, pp.y - pd.y * 0.5))
-			var sl2: float = absf(host._mission_height(pp.x + pn.x * 0.5, pp.y + pn.y * 0.5) - host._mission_height(pp.x - pn.x * 0.5, pp.y - pn.y * 0.5))
-			max_slope = maxf(max_slope, maxf(sl1, sl2))
-	var climb_rise: float = host._mission_height(0.0, 0.6) - host._mission_height(host.CLIMB_START.x, host.CLIMB_START.z)
-	print("mission route: %.0f m, rise %.1f m, max slope %.1f deg" % [route_len, climb_rise, rad_to_deg(atan(max_slope))])
-	if route_len < 100.0 or climb_rise < 25.0 or rad_to_deg(atan(max_slope)) > 40.0:
-		print("SELFTEST FAIL: rear climb route is too short, too flat or too steep")
-		fails += 1
-	# Arrival still flips to overwatch and snaps the view downrange, and puts the
-	# player on the pad itself so the pad clamp has nothing to do afterwards.
-	host.mission_climb_time = 83.0
-	host.player.position = Vector3(2.0, host._mission_height(2.0, 6.0) + 0.25, 6.0)
-	host._climb_tick(0.05)
-	print("mission arrive: phase %s, yaw %.2f pitch %.2f, pad (%.1f, %.2f, %.1f), climb %.0f s" % [
-		host.mission_phase, host.yaw, host.pitch, host.player.position.x, host.player.position.y, host.player.position.z, host.mission_climb_time,
-	])
-	if host.mission_phase != "overwatch" or absf(host.yaw) > 0.001 or absf(host.pitch + 0.10) > 0.001 or absf(host.player.position.z - 3.2) > 0.01:
-		print("SELFTEST FAIL: reaching the pad did not open the overwatch phase")
+	if not str(host.last_report).begins_with("KESTREL VALLEY") or not str(host.last_report).contains("FREE ROAM"):
+		print("SELFTEST FAIL: free-roam HUD report missing (%s)" % host.last_report)
 		fails += 1
 	var en0 = null
 	for e in host.mission_enemies:

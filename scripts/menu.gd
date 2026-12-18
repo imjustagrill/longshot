@@ -288,7 +288,7 @@ func _build_main(p: Control) -> void:
 	var course := _button("QUALIFICATION COURSE", false)
 	course.pressed.connect(func(): course_pressed.emit())
 	box.add_child(course)
-	var mission := _button("SNIPER MISSION", false)
+	var mission := _button("KESTREL VALLEY", false)
 	mission.pressed.connect(func(): mission_pressed.emit())
 	box.add_child(mission)
 	var lo_btn := _button("LOADOUT", false)

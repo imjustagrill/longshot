@@ -45,6 +45,25 @@ each shot and offers RETRY COURSE (back to 200 m), FREE PRACTICE, or MAIN
 MENU. `T` or RESTART RANGE during a course restarts it. Free practice is
 unchanged — it never shows a score.
 
+## Open world, Stage 0: Kestrel Valley free roam (2026-12-18)
+- The scripted climb is gone: `_mission_begin()` opens directly in the
+  `overwatch` phase on the perch (0, 46.25, 0.6), yaw 0, pitch -0.10, HUD
+  `KESTREL VALLEY  |  FREE ROAM  |  4 HOSTILES HOLD THE COMPOUND  |  15 ROUNDS`.
+- Removed `_climb_tick`, `_climb_arrived`, the climb lock-out in `fire()`, the
+  climb prompt, the `CLIMB` strip and the `?start=pad` web shortcut. The pad
+  clamp (x -4.5..4.5, z -0.9..3.2) is replaced by terrain-wide bounds
+  (x -468..468, z -1004..464, under-world respawn at the perch).
+- SHIFT jogs at 5.4 m/s in free roam (off while scoped so it stays the steady
+  hold). Stats strip: `FREE ROAM  |  HOSTILES n/4  |  COMPOUND <m>  |  ROUNDS
+  n  |  SCORE n  |  T RESTARTS`, distance to the compound centre (0, -455).
+- Boot menu entry renamed `SNIPER MISSION` -> `KESTREL VALLEY`. Selftest: the
+  climb-route assertions are replaced by a free-roam start check (phase,
+  perch position, yaw/pitch, HUD report). Probe: walking right 3 s moves the
+  capsule to x 10.1 (past the old 4.5 clamp), forward walks off the spur onto
+  the slope and stays on the terrain collider.
+- Still to come (Stage 1+): outposts, contracts, patrols, fast travel.
+
+
 ## Sniper mission "OVERWATCH" (2026-12-17)
 
 Pick **SNIPER MISSION** on the boot menu. Four procedural riflemen stand at

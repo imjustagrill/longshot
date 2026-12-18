@@ -246,20 +246,17 @@ const MISSION_ROUNDS := 15
 const BLOOD_MIST_R := 0.30
 const NEAR_PASS_R := 2.5
 const NEAR_LAND_R := 8.0
-# INFILTRATION. The mission no longer starts on the perch: the player lands at
-# the foot of the REAR flank, on the far side of the mountain from the compound
-# (x 6, z 140: 10.5 m up the back valley, 140 m from the pad), and climbs the
-# back slope to the pad. The rear flank is dead ground: the whole climb sits
-# behind the ridge from every tower and window, so there is nothing to detect
-# and no searchlights - the walk is the stealth.
+# OPEN WORLD (Stage 0). The mission opens as a free-roam drop on the perch:
+# no forced climb and no pad clamp, the player can snipe from the lip or walk
+# down the spur into the valley and the compound. The yellow-stake trail up
+# the rear flank is kept as scenery, not as a gate.
 # Route (3, 140) -> (1, 60) -> (0, 6) -> pad (0, 0.6): 140 m straight (134 m of
 # stake trail to the pad edge), rise 35.5 m,
 # max slope 20.4 deg at (2.9, 77) measured on 1 m samples, inside the 45 degree
 # floor limit of the character. The back valley floor is 10.5 m at z 140-150
 # and the rear rim climbs from z 150 to a 138 m crest at z 300.
-# The walk itself: 3.4 m/s walk, 5.4 m/s sprint with SHIFT (the same key is the
-# scoped steady hold, so the sprint only applies in the climb phase), arrival
-# within 6 m of the pad once the feet are within 4 m of the cliff height.
+# The walk itself: 3.4 m/s walk, 5.4 m/s jog with SHIFT in free roam (the same
+# key is the scoped steady hold, so the jog switches off while aiming).
 # Start x 3.0, not 6.0: the arrival circle is 6 m about (0, 0.6), so a start at
 # x 6 walking due north only grazes it (dist exactly 6.0 at z 0.6 and it misses),
 # which let an early browser walk sail over the pad and down the front cliff.
@@ -270,8 +267,8 @@ const CLIMB_WALK := 3.4
 const CLIMB_RUN := 5.4
 const CLIMB_PATH := [Vector2(3.0, 140.0), Vector2(1.0, 60.0), Vector2(0.0, 6.0)]
 var mission_active := false
-# "climb" = walking up the rear flank from the back valley, "overwatch" = on the
-# pad with the rifle. Set by _mission_begin and cleared to overwatch on arrival.
+# Free roam keeps the name "overwatch" (the old on-perch phase); the scripted
+# "climb" phase is gone.
 var mission_phase := "overwatch"
 # Climb telemetry: seconds from the rear trailhead to the pad, printed on the
 # arrival line and the result card.
@@ -302,7 +299,6 @@ var _rotor_spinner: Node3D
 var _patrol_truck: Node3D
 # Yard life (2026-12-17): a jeep on the central avenue, one on the front road,
 # pulsing obstruction lights and the flag cloths (their wave_t uniform).
-var _skip_climb := false
 var _jeep_avenue: Node3D
 var _jeep_front: Node3D
 var _beacons: Array = []
@@ -342,12 +338,6 @@ func _ready() -> void:
 	if test_mode:
 		bullet_cam = false
 		Wind.scale = 1.0
-	elif OS.has_feature("web"):
-		# Screenshot harness shortcut: ?start=pad drops straight onto the perch
-		# so the compound can be inspected without the 140 m climb.
-		var q := str(JavaScriptBridge.eval("window.location.search"))
-		if "start=pad" in q:
-			_skip_climb = true
 	# Never request pointer lock here: browsers only grant it from a click.
 	# The click handler in _unhandled_input asks for it, and arrow keys plus
 	# Space keep the range playable when capture is refused.
@@ -2103,30 +2093,6 @@ func _build_climb_rig(r: Node3D) -> void:
 			_box(r, Vector3(0.46, 0.30, 0.05), Vector3(p.x, gy + 1.85, p.y), hazard)
 
 
-func _climb_tick(delta: float) -> void:
-	# One pass per frame while mission_phase == "climb": run the clock and test
-	# for the pad. The rear flank is dead ground (the whole climb sits behind
-	# the ridge from the compound), so there is no meter here - the walk is the
-	# stealth, and the only thing that ends it is reaching the pad.
-	mission_climb_time += delta
-	if Vector2(player.position.x, player.position.z).distance_to(Vector2(0.0, 0.6)) <= CLIMB_ARRIVE_R and player.position.y > MISSION_PERCH_H - 4.0:
-		_climb_arrived()
-
-
-func _climb_arrived() -> void:
-	mission_phase = "overwatch"
-	# The arrival circle reaches 6 m out while the pad clamp only allows
-	# x -4.5..4.5, z -0.9..3.2, so place the player on the pad here instead of
-	# letting the clamp jolt them in on the next physics frame.
-	player.position = Vector3(clampf(player.position.x, -4.5, 4.5), _mission_height(0.0, 0.6) + 0.25, clampf(player.position.z, -0.9, 3.2))
-	player.velocity = Vector3.ZERO
-	# Snap the view downrange: the player has just taken the position.
-	yaw = 0.0
-	pitch = -0.10
-	last_report = "IN POSITION  |  CLIMB %d:%02d  |  OVERWATCH BEGINS  |  %d ROUNDS" % [int(mission_climb_time) / 60, int(mission_climb_time) % 60, ammo + mission_reserve]
-	_update_hud()
-
-
 func _set_mission_map(on: bool) -> void:
 	# One switch swaps the flat range for the mountain map: visibility, the
 	# range ground collider (its 5000 m plane sits at y = 0 under the whole
@@ -2920,23 +2886,17 @@ func _mission_begin() -> void:
 	course_active = false
 	mission_active = true
 	_set_mission_map(true)
-	# Every attempt (first run and RETRY alike) starts at the foot of the REAR
-	# flank, on the far side of the mountain from the compound, not on the pad:
-	# the player climbs 140 m up the back slope (y 10.5 -> 46.2, max slope
-	# 20.4 deg). Forward is (-sin yaw, 0, -cos yaw), so yaw 0 looks straight up
-	# the slope toward the pad; pitch 0.18 lifts the view onto the climb.
-	mission_phase = "climb"
+	# Open world: no forced climb. The player drops on the perch above Kestrel
+	# Valley with the whole 1 km x 1.5 km map walkable (the terrain collider
+	# already covers it) - snipe from the lip or walk down the spur and into
+	# the compound. yaw 0 looks downrange at the base, pitch -0.10 drops the
+	# view onto the valley floor 46 m below.
+	mission_phase = "overwatch"
 	mission_climb_time = 0.0
 	if cam != null:
 		cam.position.y = 1.66
 	if player != null:
-		player.position = Vector3(CLIMB_START.x, _mission_height(CLIMB_START.x, CLIMB_START.z) + 0.25, CLIMB_START.z)
-		player.velocity = Vector3.ZERO
-		yaw = 0.0
-		pitch = 0.18
-	if _skip_climb:
-		mission_phase = "overwatch"
-		player.position = Vector3(2.0, _mission_height(0.0, 0.6) + 0.25, 3.2)
+		player.position = Vector3(0.0, _mission_height(0.0, 0.6) + 0.25, 0.6)
 		player.velocity = Vector3.ZERO
 		yaw = 0.0
 		pitch = -0.10
@@ -2975,7 +2935,7 @@ func _mission_begin() -> void:
 		en.position = Vector3(float(cfg["x"]), 0.0, -float(cfg["dist"]))
 		en.home = en.position
 		mission_enemies.append(en)
-	last_report = "INFILTRATION  |  CLIMB THE REAR FLANK TO THE PERCH  |  %d m" % int(round(Vector2(player.position.x, player.position.z).distance_to(Vector2(0.0, 0.6))))
+	last_report = "KESTREL VALLEY  |  FREE ROAM  |  %d HOSTILES HOLD THE COMPOUND  |  %d ROUNDS" % [mission_enemies.size(), ammo + mission_reserve]
 	_update_hud()
 
 func _mission_hit(col, pos: Vector3, shot_time: float, drop_cm: float, drift_cm: float, vel: float) -> void:
@@ -3183,8 +3143,6 @@ func _process(delta: float) -> void:
 			else:
 				_course_show_current()
 	if mission_active:
-		if mission_phase == "climb":
-			_climb_tick(delta)
 		for en in mission_enemies:
 			if is_instance_valid(en):
 				en.tick(delta, _time)
@@ -3337,8 +3295,8 @@ func _process(delta: float) -> void:
 			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
 				hud.prompt_label.visible = not scoped and not in_bullet_cam
 				hud.prompt_label.text = "HOLD RMB TO SCOPE  ·  LMB TO FIRE  ·  SHIFT STEADY"
-				if mission_active and mission_phase == "climb":
-					hud.prompt_label.text = "WASD CLIMB THE REAR FLANK  ·  SHIFT RUN  ·  FOLLOW THE YELLOW STAKES"
+				if mission_active:
+					hud.prompt_label.text = "WASD MOVE  ·  SHIFT SPRINT / STEADY  ·  RMB SCOPE  ·  LMB FIRE"
 			else:
 				# Never draw the capture prompt across the scope aperture.
 				hud.prompt_label.visible = not scoped and not in_bullet_cam
@@ -3380,12 +3338,10 @@ func _physics_process(delta: float) -> void:
 	var wish := basis.x * iv.x + basis.z * iv.y
 	var v := player.velocity
 	var speed := 3.4
-	# Sprint on the climb: SHIFT is the scoped "steady" hold in overwatch, so
-	# the boost is limited to the walk up to the perch.
-	if mission_active and mission_phase == "climb":
-		speed = CLIMB_WALK
-		if Input.is_physical_key_pressed(KEY_SHIFT):
-			speed = CLIMB_RUN
+	# Free roam: jog the valley with SHIFT. SHIFT doubles as the scoped steady
+	# hold, so the jog switches off while aiming.
+	if mission_active and not aiming:
+		speed = CLIMB_RUN if Input.is_physical_key_pressed(KEY_SHIFT) else CLIMB_WALK
 	v.x = wish.x * speed
 	v.z = wish.z * speed
 	if player.is_on_floor():
@@ -3394,12 +3350,13 @@ func _physics_process(delta: float) -> void:
 		v.y -= 9.81 * delta
 	player.velocity = v
 	player.move_and_slide()
-	if mission_active and _mission_map_on and mission_phase != "climb":
-		# The perch is a 9 m-wide rock pad; clamp to the pad and snap back up
-		# if the capsule ever drops below it (no falling down the mountain).
-		player.position.x = clampf(player.position.x, -4.5, 4.5)
-		player.position.z = clampf(player.position.z, -0.9, 3.2)
-		if player.position.y < MISSION_PERCH_H - 2.0:
+	if mission_active and _mission_map_on:
+		# Free roam over the whole terrain slab (mesh x -492..492, z -1020..480):
+		# clamp inside the mesh edge (the valley walls stop the climb long before
+		# this) and fish the capsule back to the perch if it ever drops under it.
+		player.position.x = clampf(player.position.x, -468.0, 468.0)
+		player.position.z = clampf(player.position.z, -1004.0, 464.0)
+		if player.position.y < -30.0:
 			player.position = Vector3(0.0, _mission_height(0.0, 0.6) + 0.25, 0.6)
 			player.velocity = Vector3.ZERO
 
@@ -3567,11 +3524,6 @@ func adjust_zero(step: int) -> void:
 
 
 func fire() -> void:
-	# No firing position until the player has walked up to the pad.
-	if mission_active and mission_phase == "climb":
-		last_report = "CLIMBING  |  NO FIRING POSITION YET"
-		_update_hud()
-		return
 	if bolt_timer > 0.0 or reload_timer > 0.0:
 		return
 	if ammo <= 0:
@@ -4318,14 +4270,12 @@ func _update_hud() -> void:
 			if not t.has_meta("down"):
 				alive += 1
 		hud.stats_label.modulate = Color(1.0, 1.0, 1.0)
-		if mission_active and mission_phase == "climb":
-			var perch_d: float = Vector2(player.position.x, player.position.z).distance_to(Vector2(0.0, 0.6))
-			# Climb strip: clock and remaining distance only (the exposure meter
-			# is gone with the searchlights).
-			hud.stats_label.text = "CLIMB %d:%02d  |  PERCH %d m" % [int(mission_climb_time) / 60, int(mission_climb_time) % 60, int(round(perch_d))]
-		elif mission_active:
-			hud.stats_label.text = "OVERWATCH  |  HOSTILES %d/%d  |  ROUNDS %d  |  SCORE %d  |  T RESTARTS" % [
-				mission_kills, mission_enemies.size(), ammo + mission_reserve, mission_score,
+		if mission_active:
+			# Distance is measured to the compound centre (z -455): it reads ~455 m
+			# from the perch and falls as the player walks down into the valley.
+			var comp_d: float = Vector2(player.position.x, player.position.z).distance_to(Vector2(0.0, -455.0))
+			hud.stats_label.text = "FREE ROAM  |  HOSTILES %d/%d  |  COMPOUND %d m  |  ROUNDS %d  |  SCORE %d  |  T RESTARTS" % [
+				mission_kills, mission_enemies.size(), int(round(comp_d)), ammo + mission_reserve, mission_score,
 			]
 		elif course_active:
 			hud.stats_label.text = "QUALIFICATION  |  TARGET %d/%d  |  SCORE %d / %d  |  T RESTARTS" % [

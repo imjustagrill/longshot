@@ -71,18 +71,25 @@ DirectX 12 / Vulkan capable GPU.
 server at `http://<host>:8765/longshot/` (and through the Cloudflare tunnel).
 It uses the simpler Compatibility renderer, so it looks worse than the .exe.
 
+**Kestrel Valley (the sniper mission) is now open world.** The **KESTREL VALLEY**
+entry on the boot menu drops you on the perch above the valley: snipe from the
+lip at the four hostiles in the compound, or walk off the spur and down into
+the valley (the whole 1 km x 1.5 km map is walkable, with a jog on `Shift`).
+There is no forced climb and no objectives rail - the compound is the goal and
+the HUD strip tracks your distance to it as you move.
+
 ## Controls
 
 | Input | Action |
 | --- | --- |
 | Click canvas | Capture the mouse |
-| `W A S D` | Walk (you can leave the firing deck) |
+| `W A S D` | Walk (you can leave the firing deck, and in Kestrel Valley walk the whole map) |
 | Arrow keys / mouse | Look |
 | Right mouse (hold) | Scope in (FOV 62 hip -> the selected scope's field) |
 | `Q` / `E` | Step the scope 8x / 12x / 16x (also picked in the loadout screen) |
 | Left mouse / `Space` | Fire |
 | `Shift` (hold) | Steady the scope sway |
-| `Shift` (hold, climb phase) | Run up the rear flank (5.4 m/s) |
+| `Shift` (hold, Kestrel Valley) | Jog (5.4 m/s) while not scoped, so it never fights the steady hold |
 | Mouse wheel | Zero the scope: 100, 200, ..., 2400 m (rounds that cannot reach report OUT OF REACH) |
 | `R` | Reload (current magazine: 5 rounds, 10 on the JACKAL 6.5) |
 | `1` – `5` | Select rifle: Kestrel, Badger, Bruin, Jackal, Trapper |
