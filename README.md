@@ -118,7 +118,9 @@ bisection (`Ballistics.zero_angle`): the launch direction is the camera forward
 rotated up by the angle that crosses the line of sight at the selected zero
 range. Beyond that range, hold over with the reticle's vertical mil dots
 (12 mil below centre, 5 mil each side; the mil spacing scales with the
-scope's field, so the holdover is the same in mils at 8x, 12x and 16x).
+scope's field, so the holdover is the same in mils at 8x, 12x and 16x). Field
+of view follows the scope convention (a 36 degree apparent field at the
+eyepiece): 8x = 4.7 deg, 12x = 3.1 deg, 16x = 2.3 deg vertical.
 An 800 m shot zeroed at 200 m needs 9.81 mil; a 2000 m .308 shot zeroed at
 200 m would need ~114 mil (a 228 m drop), so long shots are meant to be
 dialled on the zero wheel: a 2000 m zero is 6.7 deg up, 9.0 s of flight,

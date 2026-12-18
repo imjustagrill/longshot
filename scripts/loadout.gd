@@ -48,8 +48,7 @@ const AMMOS := [
 ]
 
 # Scopes: fixed magnification picked in the loadout or cycled with Q/E.
-# The main scene turns mag into FOV as 2*atan(tan(hip/2)/mag), so 16x on a
-# 62 deg hip view is a 4.3 deg field.
+# FOV comes from scope_fov(): 8x = 4.7 deg, 12x = 3.1 deg, 16x = 2.3 deg.
 const SCOPES := [
 	{"id": "8x", "name": "8x", "mag": 8.0, "note": "Wide field, fastest pick-up"},
 	{"id": "12x", "name": "12x", "mag": 12.0, "note": "Balanced to 1500 m"},
@@ -69,6 +68,18 @@ static func ammo(idx: int) -> Dictionary:
 
 static func scope(idx: int) -> Dictionary:
 	return SCOPES[posmod(idx, SCOPES.size())]
+
+
+# Apparent field of view at the eyepiece (how scopes are actually spec'd):
+# true field = 2*atan(tan(APPARENT/2)/mag). The first pass divided the 62 deg
+# hip camera by the magnification instead, giving 4.3 deg for 16x: correct as
+# an angle ratio to hip, but ~2x wider than a real 16x scope in the hand, so it
+# read as ~8x on screen. 36 deg apparent is a typical 8-16x riflescope.
+const SCOPE_APPARENT_FOV := 36.0
+
+
+static func scope_fov(mag: float) -> float:
+	return rad_to_deg(2.0 * atan(tan(deg_to_rad(SCOPE_APPARENT_FOV * 0.5)) / mag))
 
 
 ## Muzzle velocity for a gun + ammo pair. SUBSONIC overrides every gun to a

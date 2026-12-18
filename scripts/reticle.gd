@@ -5,7 +5,7 @@ extends Control
 
 var scoped := false
 # Pixels per milliradian at the current scope FOV; main.gd updates this each
-# frame. At 6.2 deg and 720p one mil is 6.65 px, so the old hard-coded 26 px
+# frame. One mil is size.y/2*0.001/tan(fov/2) px (6.65 px at 6.2 deg on 720p, 17.7 px at 16x)
 # spacing (3.9 mil) put every holdover dot far too low.
 var px_per_mil := 6.65
 # Hit-confirm ticks: main.gd sets hit_t to 0.34 s on a target hit and picks a

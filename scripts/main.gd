@@ -2688,10 +2688,11 @@ func _select_scope(idx: int) -> void:
 	_update_hud()
 
 
-## Scope field of view from the magnification: tan(half) = tan(hip/2) / mag.
+## Scope field of view: true field of a real-scope eyepiece (Loadout.scope_fov).
+## The first pass used tan(hip/2)/mag, which made 16x a 4.3 deg field and read
+## on screen as ~8x; 36 deg apparent gives 8x = 4.5, 12x = 3.0, 16x = 2.3 deg.
 func _scope_fov() -> float:
-	var mag: float = float(Loadout.scope(scope_index)["mag"])
-	return rad_to_deg(2.0 * atan(tan(deg_to_rad(HIP_FOV) * 0.5) / mag))
+	return Loadout.scope_fov(float(Loadout.scope(scope_index)["mag"]))
 
 
 func _swap_loadout() -> void:
@@ -3301,7 +3302,7 @@ func _process(delta: float) -> void:
 			look.y -= 1.0
 		if look != Vector2.ZERO and player != null:
 			# Scale keyboard look with FOV the way mouse sensitivity is scaled,
-			# so aiming through the 6.2-degree scope is not a twitch reflex.
+			# so aiming through the 2-5 degree scope is not a twitch reflex.
 			var ks := 1.1 * (cam.fov / HIP_FOV)
 			yaw += look.x * ks * delta
 			pitch = clamp(pitch + look.y * ks * delta, -1.35, 1.35)
