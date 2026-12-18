@@ -77,6 +77,31 @@ uniform vec3 grass_dry : source_color = vec3(0.34, 0.29, 0.16);
 uniform vec3 dirt_dark : source_color = vec3(0.165, 0.135, 0.095);
 uniform vec3 dirt_light : source_color = vec3(0.285, 0.235, 0.165);
 varying vec3 wp;
+uniform sampler2D grass_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D trail_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D trail_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_on = 0.0;
+// Real CC0 photo textures (Poly Haven, 2k) layered over the procedural
+// palette as detail = texel / texture mean: the calibrated colours stay, and
+// the mips converge to 1.0 (pure procedural) at range, so no visible tiling.
+vec3 tri_w(vec3 n) {
+	vec3 w = pow(abs(n), vec3(6.0));
+	return w / (w.x + w.y + w.z);
+}
+vec4 tri_s(sampler2D t, vec3 p, vec3 w) {
+	return texture(t, p.zy) * w.x + texture(t, p.xz) * w.y + texture(t, p.xy) * w.z;
+}
+vec3 tri_n(sampler2D t, vec3 p, vec3 n, vec3 w, float s) {
+	vec2 ax = (texture(t, p.zy).xy * 2.0 - 1.0) * s;
+	vec2 ay = (texture(t, p.xz).xy * 2.0 - 1.0) * s;
+	vec2 az = (texture(t, p.xy).xy * 2.0 - 1.0) * s;
+	return normalize(n + w.x * vec3(0.0, ax.y, ax.x) + w.y * vec3(ay.x, 0.0, ay.y) + w.z * vec3(az.x, az.y, 0.0));
+}
+vec3 detail(sampler2D t, vec3 texel) {
+	vec3 avg = textureLod(t, vec2(0.5), 12.0).rgb;
+	return clamp(texel / max(avg, vec3(0.03)), vec3(0.0), vec3(2.6));
+}
 
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
@@ -138,6 +163,15 @@ void fragment() {
 	g = mix(g, d, path * 0.72);
 	float cs = vnoise(p * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(p * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
 	g *= 1.0 - 0.14 * smoothstep(0.56, 0.80, cs);
+	// Photo detail: turf everywhere (two scales break the repeat), the rocky
+	// trail texture under the worn footpath.
+	vec2 tu = p * 0.42;
+	vec3 gd = detail(grass_a, texture(grass_a, tu).rgb) * mix(vec3(1.0), detail(grass_a, texture(grass_a, p * 0.11 + vec2(0.37, 0.71)).rgb), 0.45);
+	vec3 td = detail(trail_a, texture(trail_a, p * 0.55).rgb);
+	g *= mix(vec3(1.0), mix(gd, td, path), tex_on);
+	vec2 nn = mix(texture(grass_n, tu).xy * 2.0 - 1.0, texture(trail_n, p * 0.55).xy * 2.0 - 1.0, path) * tex_on;
+	// Perturb (not replace) the mesh normal so the lane's real slopes keep their shading.
+	NORMAL = normalize(NORMAL + (VIEW_MATRIX * vec4(nn.x, 0.0, nn.y, 0.0)).xyz);
 	ALBEDO = g;
 	ROUGHNESS = 0.96;
 	SPECULAR = 0.06;
@@ -261,6 +295,31 @@ uniform float roughness = 0.93;
 uniform float cloud_shadow = 0.18;
 varying vec3 wp;
 varying vec3 wn;
+uniform sampler2D w_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D w_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D w_r : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_on = 0.0;
+uniform float tex_scale = 0.5;
+// Real CC0 photo textures (Poly Haven, 2k) layered over the procedural
+// palette as detail = texel / texture mean: the calibrated colours stay, and
+// the mips converge to 1.0 (pure procedural) at range, so no visible tiling.
+vec3 tri_w(vec3 n) {
+	vec3 w = pow(abs(n), vec3(6.0));
+	return w / (w.x + w.y + w.z);
+}
+vec4 tri_s(sampler2D t, vec3 p, vec3 w) {
+	return texture(t, p.zy) * w.x + texture(t, p.xz) * w.y + texture(t, p.xy) * w.z;
+}
+vec3 tri_n(sampler2D t, vec3 p, vec3 n, vec3 w, float s) {
+	vec2 ax = (texture(t, p.zy).xy * 2.0 - 1.0) * s;
+	vec2 ay = (texture(t, p.xz).xy * 2.0 - 1.0) * s;
+	vec2 az = (texture(t, p.xy).xy * 2.0 - 1.0) * s;
+	return normalize(n + w.x * vec3(0.0, ax.y, ax.x) + w.y * vec3(ay.x, 0.0, ay.y) + w.z * vec3(az.x, az.y, 0.0));
+}
+vec3 detail(sampler2D t, vec3 texel) {
+	vec3 avg = textureLod(t, vec2(0.5), 12.0).rgb;
+	return clamp(texel / max(avg, vec3(0.03)), vec3(0.0), vec3(2.6));
+}
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
@@ -325,8 +384,13 @@ void fragment() {
 	}
 	float cs = vnoise(wp.xz * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(wp.xz * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
 	col *= 1.0 - cloud_shadow * smoothstep(0.56, 0.80, cs);
+	vec3 n0 = normalize(wn);
+	vec3 tw = tri_w(n0);
+	vec3 tp = wp * tex_scale;
+	col *= mix(vec3(1.0), detail(w_a, tri_s(w_a, tp, tw).rgb), tex_on);
+	NORMAL = normalize((VIEW_MATRIX * vec4(tri_n(w_n, tp, n0, tw, tex_on), 0.0)).xyz);
 	ALBEDO = col;
-	ROUGHNESS = roughness;
+	ROUGHNESS = mix(roughness, tri_s(w_r, tp, tw).r, 0.6 * tex_on);
 	SPECULAR = 0.04;
 }
 """
@@ -343,6 +407,30 @@ uniform vec3 moss_col : source_color = vec3(0.095, 0.130, 0.062);
 uniform float cloud_shadow = 0.18;
 varying vec3 wp;
 varying vec3 wn;
+uniform sampler2D rock_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_r : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_on = 0.0;
+// Real CC0 photo textures (Poly Haven, 2k) layered over the procedural
+// palette as detail = texel / texture mean: the calibrated colours stay, and
+// the mips converge to 1.0 (pure procedural) at range, so no visible tiling.
+vec3 tri_w(vec3 n) {
+	vec3 w = pow(abs(n), vec3(6.0));
+	return w / (w.x + w.y + w.z);
+}
+vec4 tri_s(sampler2D t, vec3 p, vec3 w) {
+	return texture(t, p.zy) * w.x + texture(t, p.xz) * w.y + texture(t, p.xy) * w.z;
+}
+vec3 tri_n(sampler2D t, vec3 p, vec3 n, vec3 w, float s) {
+	vec2 ax = (texture(t, p.zy).xy * 2.0 - 1.0) * s;
+	vec2 ay = (texture(t, p.xz).xy * 2.0 - 1.0) * s;
+	vec2 az = (texture(t, p.xy).xy * 2.0 - 1.0) * s;
+	return normalize(n + w.x * vec3(0.0, ax.y, ax.x) + w.y * vec3(ay.x, 0.0, ay.y) + w.z * vec3(az.x, az.y, 0.0));
+}
+vec3 detail(sampler2D t, vec3 texel) {
+	vec3 avg = textureLod(t, vec2(0.5), 12.0).rgb;
+	return clamp(texel / max(avg, vec3(0.03)), vec3(0.0), vec3(2.6));
+}
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
@@ -379,8 +467,13 @@ void fragment() {
 	col = mix(col, moss_col, smoothstep(0.42, 0.86, wn.y) * (0.35 + 0.40 * fbm3(wp.xz * 0.9)));
 	float cs = vnoise(wp.xz * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(wp.xz * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
 	col *= 1.0 - cloud_shadow * smoothstep(0.56, 0.80, cs);
+	vec3 n0 = normalize(wn);
+	vec3 tw = tri_w(n0);
+	vec3 tp = wp * 0.6;
+	col *= mix(vec3(1.0), detail(rock_a, tri_s(rock_a, tp, tw).rgb), tex_on);
+	NORMAL = normalize((VIEW_MATRIX * vec4(tri_n(rock_n, tp, n0, tw, tex_on), 0.0)).xyz);
 	ALBEDO = col;
-	ROUGHNESS = 0.94;
+	ROUGHNESS = mix(0.94, tri_s(rock_r, tp, tw).r, 0.7 * tex_on);
 	SPECULAR = 0.04;
 }
 """
@@ -469,6 +562,34 @@ uniform vec3 snow : source_color = vec3(0.78, 0.81, 0.87);
 uniform float cloud_shadow = 0.18;
 varying vec3 wp;
 varying float vslope;
+varying vec3 wn;
+uniform sampler2D grass_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D grass_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D rock_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D snow_a : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2D snow_n : hint_normal, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float tex_on = 0.0;
+// Real CC0 photo textures (Poly Haven, 2k) layered over the procedural
+// palette as detail = texel / texture mean: the calibrated colours stay, and
+// the mips converge to 1.0 (pure procedural) at range, so no visible tiling.
+vec3 tri_w(vec3 n) {
+	vec3 w = pow(abs(n), vec3(6.0));
+	return w / (w.x + w.y + w.z);
+}
+vec4 tri_s(sampler2D t, vec3 p, vec3 w) {
+	return texture(t, p.zy) * w.x + texture(t, p.xz) * w.y + texture(t, p.xy) * w.z;
+}
+vec3 tri_n(sampler2D t, vec3 p, vec3 n, vec3 w, float s) {
+	vec2 ax = (texture(t, p.zy).xy * 2.0 - 1.0) * s;
+	vec2 ay = (texture(t, p.xz).xy * 2.0 - 1.0) * s;
+	vec2 az = (texture(t, p.xy).xy * 2.0 - 1.0) * s;
+	return normalize(n + w.x * vec3(0.0, ax.y, ax.x) + w.y * vec3(ay.x, 0.0, ay.y) + w.z * vec3(az.x, az.y, 0.0));
+}
+vec3 detail(sampler2D t, vec3 texel) {
+	vec3 avg = textureLod(t, vec2(0.5), 12.0).rgb;
+	return clamp(texel / max(avg, vec3(0.03)), vec3(0.0), vec3(2.6));
+}
 float hash21(vec2 p) {
 	p = fract(p * vec2(123.34, 456.21));
 	p += dot(p, p + 45.32);
@@ -497,6 +618,7 @@ float fbm3(vec2 p) {
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 	vslope = 1.0 - clamp(NORMAL.y, 0.0, 1.0);
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
 }
 void fragment() {
 	vec2 p = wp.xz;
@@ -559,6 +681,21 @@ void fragment() {
 	cap *= 1.0 - 0.55 * smoothstep(0.25, 0.60, vslope);
 	cap *= 0.55 + 0.45 * smoothstep(0.28, 0.70, fine * 0.6 + mid * 0.4);
 	col = mix(col, snow * (0.93 + 0.10 * grain), cap * 0.84);
+	// Photo detail: turf on the vegetated ground, triplanar rock (6 m tile)
+	// on cliffs, outcrops and scree, snow on the rim cap.
+	float rkw = max(max(rk, outc * 0.85), scree * 0.55);
+	vec3 n0 = normalize(wn);
+	vec3 tw = tri_w(n0);
+	vec3 rp = wp * 0.16;
+	vec3 gdt = detail(grass_a, texture(grass_a, p * 0.35).rgb) * mix(vec3(1.0), detail(grass_a, texture(grass_a, p * 0.07 + 0.3).rgb), 0.45);
+	vec3 dt = mix(gdt, detail(rock_a, tri_s(rock_a, rp, tw).rgb), rkw);
+	dt = mix(dt, detail(snow_a, texture(snow_a, p * 0.25).rgb), cap * 0.84);
+	col *= mix(vec3(1.0), dt, tex_on);
+	vec2 ga = texture(grass_n, p * 0.35).xy * 2.0 - 1.0;
+	vec2 sa = texture(snow_n, p * 0.25).xy * 2.0 - 1.0;
+	vec3 nw = mix(normalize(n0 + vec3(ga.x, 0.0, ga.y) * 0.8), tri_n(rock_n, rp, n0, tw, 1.0), rkw);
+	nw = normalize(mix(nw, normalize(n0 + vec3(sa.x, 0.0, sa.y) * 0.6), cap * 0.84));
+	NORMAL = normalize((VIEW_MATRIX * vec4(mix(n0, nw, tex_on), 0.0)).xyz);
 	// Slow cloud shadows drifting over the valley (same field in the leaf,
 	// ground and base shaders so everything darkens together).
 	float cs = vnoise(p * 0.0021 + vec2(TIME * 0.004, TIME * 0.0017)) * 0.66 + vnoise(p * 0.0052 + vec2(TIME * 0.006, 0.0)) * 0.34;
@@ -568,3 +705,13 @@ void fragment() {
 	SPECULAR = 0.05;
 }
 """
+
+
+# Bind a Poly Haven texture set (assets/textures/<set>_albedo/_normal[/_rough].jpg)
+# to the <slot>_a/_n/_r samplers of one of the shaders above and switch it on.
+static func bind(mat: ShaderMaterial, slot: String, set_name: String, rough: bool = false) -> void:
+	mat.set_shader_parameter(slot + "_a", load("res://assets/textures/%s_albedo.jpg" % set_name))
+	mat.set_shader_parameter(slot + "_n", load("res://assets/textures/%s_normal.jpg" % set_name))
+	if rough:
+		mat.set_shader_parameter(slot + "_r", load("res://assets/textures/%s_rough.jpg" % set_name))
+	mat.set_shader_parameter("tex_on", 1.0)

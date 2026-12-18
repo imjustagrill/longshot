@@ -675,3 +675,22 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 - Every GLB rifle (Badger, Bruin, Jackal, Trapper) used to animate the hidden procedural Kestrel magazine, so the real magazine never moved and the glove reached for empty air.
 - `gun_skin.gd` now finds each model's own `magazine` and `bolt`/`charge` nodes. The reload drops and seats that magazine, then racks the bolt/handle to chamber a round. Bolt cycles between shots reach for the model's bolt too.
 - All four models have detachable box magazines, so the stripper-clip (Badger), side-load (Bruin) and lever-tube (Trapper) moves were removed. Badger and Trapper use the Kestrel mag swap. Bruin gets a heavier "heavy" variant: deeper drop, less cant, harder seat. Jackal keeps its fast swap.
+
+
+## Graphics pass: real textures + Forward+ (2026-12-18)
+- Every surface was procedural colour/noise only; no image textures existed.
+  Added 2k CC0 Poly Haven sets in `assets/textures/` (grass, rocky trail, rock
+  face, snow, concrete, corrugated iron, gravel, asphalt, walnut), imported as
+  VRAM-compressed with mipmaps (roughness maps capped at 1k).
+- Shaders (`ground`, `weather`, `rock`, `mission terrain`) multiply the photo
+  texture in as detail (texel / texture mean) so the tuned palette stays, plus
+  normal maps; rocks/buildings/cliffs are triplanar. `Shaders.bind()` wires a set.
+- Range rocks moved from flat StandardMaterial to the textured rock shader.
+- GLB rifles: walnut gets the photo wood set; polymer/paint/metal a faint stipple
+  normal (`GunSkin._texture_parts`). Dividing by the photo mean washed the stock
+  out (albedo > 2), so the photo's own colour is used.
+- Leaf cards 128 -> 512 px with mipmaps; foliage filter anisotropic.
+- Renderer: desktop now Forward+ (web/mobile stay Compatibility as a test
+  harness). SSAO + SSIL on, 8k directional shadows, soft shadow quality 3,
+  MSAA 4x, 4x anisotropic. Verified shaders compile and render in the web
+  build (v116); Forward+ itself is only visible in the Windows exe.

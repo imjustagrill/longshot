@@ -66,6 +66,7 @@ func build(path: String, target_len: float, center: Vector3) -> void:
 		var m := n as MeshInstance3D
 		if m != null:
 			m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			_texture_parts(m, box.size.z)
 	mag_node = inst.find_child("magazine", true, false) as Node3D
 	act_node = inst.find_child("bolt", true, false) as Node3D
 	if act_node == null:
@@ -112,3 +113,46 @@ func pose(mag_off: Vector3, mag_rot: Vector3, act_back: float) -> void:
 	if act_node != null:
 		var ab: Basis = _rel(act_node.get_parent()).basis
 		act_node.transform = Transform3D(_act_rest.basis, _act_rest.origin + ab.inverse() * Vector3(0.0, 0.0, act_back))
+
+
+# The GLBs ship flat-colour materials only (no images), which read as plastic
+# at viewmodel distance. Walnut stocks get the Poly Haven fine_grained_wood
+# set and polymer/paint a light stipple normal, both object-space triplanar
+# at ~0.4 m per tile. The model's walnut (0.59/0.46/0.33) is brighter than
+# the photo's mean (0.26/0.19/0.13): dividing pushed albedo past 2.0 and the
+# v116 capture showed a washed-out blond stock, so the photo's own oiled-walnut
+# colour is used with a slight lift instead.
+const WALNUT_TINT := Color(1.25, 1.18, 1.1)
+static var _tex_cache := {}
+static func _tx(n: String) -> Texture2D:
+	if not _tex_cache.has(n):
+		_tex_cache[n] = load("res://assets/textures/%s.jpg" % n)
+	return _tex_cache[n]
+
+func _texture_parts(m: MeshInstance3D, native_len: float) -> void:
+	var tile: float = native_len / 1.2 / 0.4
+	for i in m.mesh.get_surface_count():
+		var src := m.mesh.surface_get_material(i) as StandardMaterial3D
+		if src == null:
+			continue
+		var nm := src.resource_name.to_lower()
+		var wood := nm.contains("walnut")
+		if not (wood or nm.contains("polymer") or nm.contains("paint") or nm == "gunmetal" or nm == "alloydark"):
+			continue
+		var d := src.duplicate() as StandardMaterial3D
+		d.uv1_triplanar = true
+		d.uv1_scale = Vector3.ONE * tile
+		d.normal_enabled = true
+		if wood:
+			d.albedo_color = WALNUT_TINT
+			d.albedo_texture = _tx("walnut_albedo")
+			d.normal_texture = _tx("walnut_normal")
+			d.roughness_texture = _tx("walnut_rough")
+			d.normal_scale = 0.6
+		else:
+			d.normal_texture = _tx("concrete_normal")
+			d.uv1_scale = Vector3.ONE * tile * 3.0
+			# Metal gets half the stipple of polymer: a faint machined/parkerized tooth.
+			d.normal_scale = 0.25 if not nm.begins_with("gun") and not nm.begins_with("alloy") else 0.12
+		d.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		m.set_surface_override_material(i, d)

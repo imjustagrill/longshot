@@ -394,6 +394,13 @@ func _setup_environment() -> void:
 	env.glow_strength = 0.9
 	env.glow_bloom = 0.06
 	env.glow_hdr_threshold = 1.05
+	# Forward+ (the Windows exe) only; the Compatibility web harness ignores
+	# them. Contact shadows under rocks, props and buildings, plus bounce light.
+	env.ssao_enabled = true
+	env.ssao_radius = 1.6
+	env.ssao_intensity = 1.6
+	env.ssil_enabled = true
+	env.ssil_intensity = 0.6
 	env.adjustment_enabled = true
 	env.adjustment_brightness = 1.0
 	env.adjustment_contrast = 1.09
@@ -441,6 +448,9 @@ func _weather_mat(sh: Shader, base: Color, mode: int, stain: Color, rough: float
 	m.set_shader_parameter("stain_color", stain)
 	m.set_shader_parameter("rust_color", rust)
 	m.set_shader_parameter("roughness", rough)
+	# Photo texture per mode: concrete / corrugated roof / gravel / tarmac.
+	Shaders.bind(m, "w", ["concrete", "roof", "gravel", "asphalt"][mode], true)
+	m.set_shader_parameter("tex_scale", [0.45, 0.5, 0.8, 0.35][mode])
 	return m
 
 
@@ -572,10 +582,18 @@ func _build_range() -> void:
 		lsm.set_shader_parameter("leaf_dark", pair[0])
 		lsm.set_shader_parameter("leaf_light", pair[1])
 		leaf_mats.append(lsm)
-	var stone_mats := [
-		_mat(Color(0.30, 0.29, 0.265), 0.94),
-		_mat(Color(0.22, 0.215, 0.20), 0.94),
-	]
+	# Range rocks were flat StandardMaterial colours (read as smooth pale blobs
+	# in the v116 capture); now the photo-textured ROCK_SHADER like the mission.
+	var stone_mats := []
+	var range_rsh := Shader.new()
+	range_rsh.code = Shaders.ROCK_SHADER
+	for pair in [[Color(0.170, 0.162, 0.148), Color(0.400, 0.385, 0.350)], [Color(0.125, 0.120, 0.112), Color(0.300, 0.292, 0.272)]]:
+		var rm := ShaderMaterial.new()
+		rm.shader = range_rsh
+		Shaders.bind(rm, "rock", "rock", true)
+		rm.set_shader_parameter("rock_dark", pair[0])
+		rm.set_shader_parameter("rock_light", pair[1])
+		stone_mats.append(rm)
 
 	# Ground uses a world-space shader instead of a flat green colour: large
 	# mottled patches, dry golden areas, fine noise, an 8 m mown firing lane
@@ -586,6 +604,8 @@ func _build_range() -> void:
 	var ground_sh := Shader.new()
 	ground_sh.code = Shaders.GROUND_SHADER
 	ground_mat.shader = ground_sh
+	Shaders.bind(ground_mat, "grass", "grass")
+	Shaders.bind(ground_mat, "trail", "trail")
 	ground_mesh.material = ground_mat
 	var gm := MeshInstance3D.new()
 	gm.mesh = ground_mesh
@@ -815,7 +835,10 @@ func _leaf_card_texture(broad: bool) -> ImageTexture:
 		return _leaf_card_tex[key]
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 730117 if broad else 4411
-	var n := 128
+	# Drawn at 4x (512 px, coordinates below stay in the old 128 px units)
+	# with mipmaps: 128 px cards read blurry up close and shimmered at range.
+	var n := 512
+	var k4 := 4.0
 	var img := Image.create(n, n, false, Image.FORMAT_RGBA8)
 	img.fill(Color(0.0, 0.0, 0.0, 0.0))
 	if broad:
@@ -825,10 +848,10 @@ func _leaf_card_texture(broad: bool) -> ImageTexture:
 			var rx := rng.randf_range(7.5, 16.0)
 			var ry := rx * rng.randf_range(0.42, 0.64)
 			var g := rng.randf_range(0.28, 0.54)
-			_draw_ellipse(img, cx, cy, rx, ry, rng.randf() * PI, Color(g * 0.74, g, g * 0.50, 1.0))
+			_draw_ellipse(img, cx * k4, cy * k4, rx * k4, ry * k4, rng.randf() * PI, Color(g * 0.74, g, g * 0.50, 1.0))
 	else:
 		# Fir spray: brown stem along +x, needles swept forward from it.
-		_draw_ellipse(img, 64.0, 64.0, 56.0, 2.4, 0.0, Color(0.24, 0.18, 0.11, 1.0))
+		_draw_ellipse(img, 256.0, 256.0, 224.0, 9.6, 0.0, Color(0.24, 0.18, 0.11, 1.0))
 		for k in 150:
 			var t := rng.randf_range(0.03, 0.80)
 			var sx := 6.0 + t * 114.0
@@ -837,7 +860,8 @@ func _leaf_card_texture(broad: bool) -> ImageTexture:
 			var a := side * rng.randf_range(0.60, 1.05) + rng.randf_range(-0.12, 0.12)
 			var ln := rng.randf_range(13.0, 21.0) * (1.0 - 0.35 * t)
 			var g := rng.randf_range(0.26, 0.47)
-			_draw_ellipse(img, sx + cos(a) * ln * 0.5, sy + sin(a) * ln * 0.5, ln * 0.5, 1.6, a, Color(g * 0.70, g, g * 0.48, 1.0))
+			_draw_ellipse(img, (sx + cos(a) * ln * 0.5) * k4, (sy + sin(a) * ln * 0.5) * k4, ln * 0.5 * k4, 1.6 * k4, a, Color(g * 0.70, g, g * 0.48, 1.0))
+	img.generate_mipmaps()
 	var tex := ImageTexture.create_from_image(img)
 	_leaf_card_tex[key] = tex
 	return tex
@@ -861,7 +885,7 @@ func _leaf_card_mat(leaf_mat: Material, variant: int, broad: bool) -> StandardMa
 	m.alpha_scissor_threshold = 0.45
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	m.vertex_color_use_as_albedo = true
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	m.roughness = 0.95
 	m.backlight_enabled = true
 	m.backlight = Color(0.18, 0.24, 0.09)
@@ -1167,6 +1191,9 @@ func _build_mission_terrain(parent: Node3D) -> void:
 	tsh.code = Shaders.MISSION_TERRAIN_SHADER
 	var tmat := ShaderMaterial.new()
 	tmat.shader = tsh
+	Shaders.bind(tmat, "grass", "grass")
+	Shaders.bind(tmat, "rock", "rock")
+	Shaders.bind(tmat, "snow", "snow")
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = tmat
@@ -1765,6 +1792,7 @@ func _build_mission_vegetation(r: Node3D) -> void:
 	for pair in [[Color(0.150, 0.140, 0.128), Color(0.360, 0.335, 0.295)], [Color(0.110, 0.105, 0.098), Color(0.285, 0.265, 0.235)]]:
 		var rsm := ShaderMaterial.new()
 		rsm.shader = rsh
+		Shaders.bind(rsm, "rock", "rock", true)
 		rsm.set_shader_parameter("rock_dark", pair[0])
 		rsm.set_shader_parameter("rock_light", pair[1])
 		stone.append(rsm)
