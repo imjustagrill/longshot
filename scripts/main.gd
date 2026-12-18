@@ -3913,7 +3913,7 @@ func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_d
 	var thick: float = float(kdef["thick"])
 	var blind: bool = not bool(kdef["penetrable"])
 	var depth: float = minf(thick * 0.55, r * 1.1) if blind else 0.0
-	var spall: float = 1.35 if surface == "wood" else (1.10 if surface == "steel" else 1.18)
+	var spall: float = 1.55 if surface == "wood" else (1.10 if surface == "steel" else 1.25)
 	# Tear direction: the bullet's travel projected into the plate plane (drop,
 	# drift); fall back to straight down for a perfectly square shot.
 	var dir_ang: float = -PI * 0.5
@@ -3921,19 +3921,22 @@ func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_d
 		var lv: Vector3 = piv.global_transform.basis.inverse() * vel
 		if Vector2(lv.x, lv.y).length() > spd * 0.01:
 			dir_ang = atan2(lv.y, lv.x)
-	var cracks: int = 6 if surface == "wood" else 0
+	var cracks: int = 8 if surface == "wood" else 0
 	var rows: int = 4 if surface == "wood" else 2
-	var cut: int = Pierce.add_hit(piv, lp, r, blind, depth, spall, dir_ang, cracks, rows)
+	# Wood splinters into deep lobes; steel tears almost round, concrete chips
+	# in between.
+	var jag: float = 1.45 if surface == "wood" else (0.6 if surface == "steel" else 0.9)
+	var cut: int = Pierce.add_hit(piv, lp, r, blind, depth, spall, dir_ang, cracks, rows, jag)
 	# Loose splinters still hinged on the rim: the hole itself is geometry, but
 	# torn strips hanging off the edge sell the break at close range.
 	if cut > 0 and surface == "wood":
 		var pale2 := _flat_mat(Color(0.92, 0.81, 0.60), 0.88, 0.0)
 		var shade2 := _flat_mat(Color(0.27, 0.19, 0.11), 0.92, 0.0)
 		var c0 := Vector3(lp.x, lp.y, 0.02 + thick * 0.5)
-		for i in 5:
-			var a3: float = TAU * float(i) / 5.0 + randf_range(-0.3, 0.3)
+		for i in 6:
+			var a3: float = TAU * float(i) / 6.0 + randf_range(-0.35, 0.35)
 			var col := pale2 if i % 2 == 0 else shade2
-			_petal(piv, c0, r * randf_range(1.20, 1.40), a3, r * randf_range(0.45, 0.85), r * randf_range(0.10, 0.18), randf_range(0.25, 0.7), col, 0.0)
+			_petal(piv, c0, r * randf_range(1.15, 1.45), a3, r * randf_range(0.55, 1.15), r * randf_range(0.14, 0.26), randf_range(0.15, 0.8), col, 0.0)
 
 func _flat_mat(color: Color, roughness: float = 0.92, metallic: float = 0.0) -> StandardMaterial3D:
 	# Flat mark material: double-sided because petals tilt and the jagged discs
@@ -3944,14 +3947,16 @@ func _flat_mat(color: Color, roughness: float = 0.92, metallic: float = 0.0) -> 
 
 
 func _petal(piv: Node3D, center: Vector3, hinge: float, ang: float, length: float, width: float, tilt: float, mat: Material, z: float) -> void:
-	# Torn strip hinged at radius `hinge` on the hole rim and bent out toward
-	# +Z by `tilt` (rad), pointing along `ang` in the plate plane.
-	var mesh := BoxMesh.new()
-	mesh.size = Vector3(length, width, 0.007)
+	# Tapered splinter (triangular prism, apex outward) hinged at radius `hinge`
+	# on the hole rim and bent out toward +Z by `tilt` (rad), pointing along
+	# `ang` in the plate plane. Tapered instead of a strip so it reads as a
+	# torn wood shard rather than a cut plank.
+	var mesh := PrismMesh.new()
+	mesh.size = Vector3(width, length, 0.006)
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.material_override = mat
-	var b := Basis(Vector3(sin(ang), -cos(ang), 0.0), tilt) * Basis(Vector3(0, 0, 1), ang)
+	var b := Basis(Vector3(sin(ang), -cos(ang), 0.0), tilt) * Basis(Vector3(0, 0, 1), ang - PI * 0.5)
 	var dir := Vector3(cos(ang), sin(ang), 0.0)
 	mi.transform = Transform3D(b, center + dir * (hinge + length * 0.5 * cos(tilt)) + Vector3(0, 0, z + length * 0.5 * sin(tilt)))
 	piv.add_child(mi)

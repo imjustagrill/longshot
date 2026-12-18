@@ -11,7 +11,7 @@ const DISC_RSTEP := 0.011
 const WALL_SEGS := 72
 
 
-static func make_hole(c: Vector2, r: float, blind: bool, depth: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2) -> Dictionary:
+static func make_hole(c: Vector2, r: float, blind: bool, depth: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2, jag: float = 1.0) -> Dictionary:
 	# `e` stretches the outline along dir_ang (the bullet's travel direction in
 	# the plate plane) so the tear is not radially symmetric; `ck` are tapered
 	# radial cracks stored as factors of r so a scaled part (backing plate)
@@ -21,17 +21,18 @@ static func make_hole(c: Vector2, r: float, blind: bool, depth: float, dir_ang: 
 		var a: float = dir_ang + PI + randf_range(-1.9, 1.9)
 		if i > 0:
 			a = TAU * float(i) / float(crack_n) + randf_range(-0.35, 0.35)
-		ck.append([a, randf_range(0.78, 0.92), randf_range(0.55, 1.30), randf_range(0.09, 0.17)])
+		ck.append([a, randf_range(0.78, 0.92), randf_range(0.60, 1.50), randf_range(0.13, 0.24)])
 	return {
 		"c": c,
 		"r": r,
-		"a": [randf_range(0.08, 0.16), randf_range(0.06, 0.12), randf_range(0.03, 0.07), randf_range(0.015, 0.04)],
-		"f": [float(rndi(2, 3)), float(rndi(4, 6)), float(rndi(7, 10)), float(rndi(11, 17))],
+		"a": [randf_range(0.08, 0.16) * jag, randf_range(0.06, 0.12) * jag, randf_range(0.03, 0.07) * jag, randf_range(0.015, 0.04) * jag],
+		"f": [float(rndi(2, 3)), float(rndi(3, 5)), float(rndi(7, 10)), float(rndi(11, 17))],
 		"p": [randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU)],
-		"e": randf_range(0.10, 0.20),
+		"e": randf_range(0.14, 0.26) * jag,
 		"dir": dir_ang,
 		"ck": ck,
 		"rows": rows,
+		"lip": (1.14 if blind else 0.0),
 		"blind": blind,
 		"depth": depth,
 	}
@@ -240,6 +241,22 @@ static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
 				var b0 := Vector3(c2.x + cos(a0) * hole_r(h, a0), c2.y + sin(a0) * hole_r(h, a0), zb)
 				var b1 := Vector3(c2.x + cos(a1) * hole_r(h, a1), c2.y + sin(a1) * hole_r(h, a1), zb)
 				_tri_n(ct, f0, b0, b1, zp)
+			# Raised torn lip: a 14 % wide ring lifted 1.6 mm off the face so
+			# the pit reads with a bright crumpled rim, not a flat cutout.
+			var lip: float = float(h.get("lip", 0.0))
+			if lip > 1.0:
+				for s in WALL_SEGS:
+					var a0: float = TAU * float(s) / float(WALL_SEGS)
+					var a1: float = TAU * float(s + 1) / float(WALL_SEGS)
+					var r0: float = hole_r(h, a0)
+					var r1: float = hole_r(h, a1)
+					var zl: float = hz + 0.0016 + (0.0009 if s % 2 == 0 else 0.0)
+					var i0 := Vector3(c2.x + cos(a0) * r0 * 1.002, c2.y + sin(a0) * r0 * 1.002, hz + 0.0006)
+					var i1 := Vector3(c2.x + cos(a1) * r1 * 1.002, c2.y + sin(a1) * r1 * 1.002, hz + 0.0006)
+					var o0 := Vector3(c2.x + cos(a0) * r0 * lip, c2.y + sin(a0) * r0 * lip, zl)
+					var o1 := Vector3(c2.x + cos(a1) * r1 * lip, c2.y + sin(a1) * r1 * lip, zl)
+					_tri_n(ct, i0, i1, o1, zp)
+					_tri_n(ct, i0, o1, o0, zp)
 	var core: ArrayMesh = ct.commit()
 	if core.get_surface_count() == 0:
 		core = null
@@ -292,11 +309,11 @@ static func rebuild(part: MeshInstance3D) -> void:
 		part.add_child(cm)
 
 
-static func add_hit(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: float, spall: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2) -> int:
+static func add_hit(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: float, spall: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2, jag: float = 1.0) -> int:
 	# Cuts one hole (shared jagged outline, stretched along dir_ang, with
 	# optional radial cracks and layered wall rows) through every pierceable
 	# part that overlaps it. Returns the number of parts cut.
-	var base: Dictionary = make_hole(Vector2(hit.x, hit.y), r, blind, depth, dir_ang, crack_n, rows)
+	var base: Dictionary = make_hole(Vector2(hit.x, hit.y), r, blind, depth, dir_ang, crack_n, rows, jag)
 	var count := 0
 	for n in pivot.get_children():
 		if not n.has_meta("pk"):
