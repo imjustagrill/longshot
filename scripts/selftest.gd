@@ -378,5 +378,39 @@ func run() -> void:
 	if host.wind != Vector3(Wind.BASE_SPEED, 0.0, 0.0):
 		fails += 1
 
+
+	# Settings helpers from menu.gd (issue #11): the sensitivity multiplier must
+	# be neutral in test mode, BASE_SENS must stay the frozen 0.0022, and the
+	# master-bus volume mapping must give 0 dB at 100 % and the mute floor at 0 %.
+	# Ported here from main.gd because issue #9 moved _run_selftest out of main.
+	var mp = host.MenuScript.new()
+	var db100: float = mp.volume_db_at(0)
+	var db60: float = mp.volume_db_at(1)
+	var db30: float = mp.volume_db_at(2)
+	var db0: float = mp.volume_db_at(3)
+	# Walk the four sensitivity steps through the real accessor and restore the
+	# default so the orphan probe leaves no state behind.
+	var sens_seen := []
+	for si in 4:
+		mp.values["sens"] = si
+		sens_seen.append(mp.sens_scale())
+	mp.values["sens"] = 2
+	var sens_ok: bool = sens_seen.size() == 4 and absf(float(sens_seen[0]) - 0.5) < 0.0001 and absf(float(sens_seen[1]) - 0.75) < 0.0001 and absf(float(sens_seen[2]) - 1.0) < 0.0001 and absf(float(sens_seen[3]) - 1.5) < 0.0001
+	print("selftest settings: sens_scale %.2f steps %s, volume 100%% %.2f dB, 60%% %.2f dB, 30%% %.2f dB, 0%% %.2f dB, fullscreen_allowed %s" % [
+		host.sens_scale, str(sens_seen), db100, db60, db30, db0, str(mp.fullscreen_allowed()),
+	])
+	if absf(host.sens_scale - 1.0) > 0.0001 or absf(host.BASE_SENS - 0.0022) > 0.0000001:
+		fails += 1
+		print("SELFTEST FAIL: sensitivity default changed (sens_scale %.3f, BASE_SENS %.5f)" % [host.sens_scale, host.BASE_SENS])
+	if not sens_ok:
+		fails += 1
+		print("SELFTEST FAIL: sensitivity steps wrong %s" % str(sens_seen))
+	if absf(db100) > 0.001 or absf(db60 + 4.43697) > 0.01 or absf(db30 + 10.45757) > 0.01 or db0 > -60.0:
+		fails += 1
+		print("SELFTEST FAIL: volume dB mapping wrong")
+	if mp.fullscreen_allowed():
+		fails += 1
+		print("SELFTEST FAIL: fullscreen must be disabled in headless/web")
+	mp.free()
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	host.get_tree().quit(0 if fails == 0 else 1)

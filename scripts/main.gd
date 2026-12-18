@@ -83,6 +83,9 @@ var reload_pending := false
 var sway_t := 0.0
 var aiming := false
 var bullet_cam := true
+# Mouse look multiplier from the Settings panel (0.5x/0.75x/1x/1.5x). BASE_SENS
+# itself is frozen; this starts at 1.0 so the selftest baseline is unchanged.
+var sens_scale := 1.0
 var scope_tight := false
 var _was_captured := false
 var _bolt_sfx_done := false
@@ -2318,6 +2321,7 @@ func _apply_menu_settings() -> void:
 		return
 	Wind.scale = menu.wind_scale()
 	bullet_cam = bool(menu.values["bullet_cam"])
+	sens_scale = menu.sens_scale()
 
 
 func _on_menu_setting_changed(_key: String, _value) -> void:
@@ -2951,7 +2955,7 @@ func _unhandled_input(event: InputEvent) -> void:
 	if test_mode:
 		return
 	if event is InputEventMouseMotion and Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
-		var sens := BASE_SENS * (cam.fov / HIP_FOV)
+		var sens := BASE_SENS * sens_scale * (cam.fov / HIP_FOV)
 		yaw -= event.relative.x * sens
 		pitch -= event.relative.y * sens
 		pitch = clamp(pitch, -1.35, 1.35)
