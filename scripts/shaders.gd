@@ -145,6 +145,12 @@ render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
 uniform vec3 root_color : source_color = vec3(0.072, 0.096, 0.042);
 uniform vec3 tip_color : source_color = vec3(0.258, 0.292, 0.128);
 uniform vec3 dry_color : source_color = vec3(0.33, 0.275, 0.15);
+// wind_t < 0 falls back to the TIME built-in; main.gd feeds wind_t and
+// wind_strength every frame so the sway also animates on the Compatibility
+// renderer, where TIME in spatial vertex shaders is unreliable (same reason
+// as FLAG_SHADER). wind_strength follows the deck wind speed, default 1.0.
+uniform float wind_t = -1.0;
+uniform float wind_strength = 1.0;
 varying float vh;
 varying float vphase;
 varying float vdry;
@@ -155,11 +161,19 @@ void vertex() {
 	// Per-blade colour seed from the tuft mesh, so blades in one tuft differ.
 	vvar = COLOR.r;
 	vec3 origin = MODEL_MATRIX[3].xyz;
+	// World-space per-tuft phase: every tuft has its own world x/z, so
+	// neighbours are out of phase; the extra origin terms move the gust front
+	// across the field instead of a uniform wobble.
 	vphase = origin.x * 0.7 + origin.z * 0.9;
 	vdry = fract(sin(dot(origin.xz, vec2(12.9898, 78.233))) * 43758.5453);
-	float gust = sin(TIME * 1.6 + vphase) + 0.35 * sin(TIME * 3.1 + vphase * 1.7);
-	VERTEX.x += gust * 0.035 * vh * vh;
-	VERTEX.z += gust * 0.022 * vh * vh;
+	float t = wind_t >= 0.0 ? wind_t : TIME;
+	float gust = sin(t * 1.6 + vphase + origin.z * 0.13)
+		+ 0.35 * sin(t * 3.1 + vphase * 1.7 + origin.x * 0.17);
+	// Amplitude in metres: vh*vh pins the sway to 0 at the blade base (y = 0)
+	// so no tuft lifts off the ground, and reaches a few cm at the tip.
+	float sway = gust * wind_strength * vh * vh;
+	VERTEX.x += sway * 0.035;
+	VERTEX.z += sway * 0.022;
 }
 void fragment() {
 	vec3 col = mix(root_color, tip_color, smoothstep(0.0, 0.85, vh));
@@ -247,6 +261,49 @@ void fragment() {
 	ALBEDO = col * mix(0.50, 1.0, clamp(wn.y * 0.55 + 0.52, 0.0, 1.0));
 	ROUGHNESS = 0.95;
 	SPECULAR = 0.05;
+}
+"""
+
+const LEAF_CARD_SHADER := """
+shader_type spatial;
+render_mode cull_disabled, diffuse_burley, specular_schlick_ggx;
+// Alpha-scissored leaf cards. Replaces the StandardMaterial3D card material
+// (same atlas + vertex-colour shade + x3.4 tint, 0.45 alpha scissor, cull
+// disabled double-sided lighting, warm backlight, matte roughness) so the
+// cards can sway in the same wind field as the grass.
+uniform sampler2D card_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform vec3 tint_color : source_color = vec3(1.0, 1.0, 1.0);
+uniform vec3 backlight_color : source_color = vec3(0.18, 0.24, 0.09);
+// Same clock contract as GRASS_SHADER: wind_t < 0 uses TIME, main.gd feeds a
+// uniform so the sway also works on the Compatibility renderer.
+uniform float wind_t = -1.0;
+uniform float wind_strength = 1.0;
+void vertex() {
+	// Gentle crown sway: weight 0 at the trunk base (local y = 0) rising to
+	// ~2 cm at the crown top, so the cards drift as a soft shell and stay
+	// seated on the solid core and limbs (no detaching, no flicker).
+	vec3 origin = MODEL_MATRIX[3].xyz;
+	float t = wind_t >= 0.0 ? wind_t : TIME;
+	float w = smoothstep(0.0, 6.0, VERTEX.y);
+	float phase = origin.x * 0.37 + origin.z * 0.29;
+	float gust = sin(t * 1.6 + phase - origin.x * 0.11)
+		+ 0.35 * sin(t * 3.1 + phase * 1.7 + origin.z * 0.13);
+	vec3 off_w = vec3(0.022, 0.0, 0.015) * (gust * wind_strength * w);
+	// Tree roots are uniform scale * yaw (_add_tree), so the transposed basis
+	// divided by scale^2 maps the world offset back into card-local space.
+	vec3 b0 = MODEL_MATRIX[0].xyz;
+	vec3 b1 = MODEL_MATRIX[1].xyz;
+	vec3 b2 = MODEL_MATRIX[2].xyz;
+	float s2 = max(dot(b0, b0), 0.0001);
+	VERTEX += vec3(dot(b0, off_w), dot(b1, off_w), dot(b2, off_w)) / s2;
+}
+void fragment() {
+	vec4 tex = texture(card_tex, UV);
+	ALBEDO = tex.rgb * COLOR.rgb * tint_color;
+	ALPHA = tex.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.45;
+	BACKLIGHT = backlight_color;
+	ROUGHNESS = 0.95;
 }
 """
 

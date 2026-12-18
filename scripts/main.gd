@@ -112,6 +112,10 @@ var flags: Array[Node3D] = []
 # so the range and mission trees share one 128x128 atlas each.
 var _leaf_card_tex: Dictionary = {}
 var _leaf_card_mats: Dictionary = {}
+var _leaf_card_shader: Shader = null
+# Foliage wind materials (range/mission grass, all leaf-card variants):
+# _process updates wind_t and wind_strength on every one each frame.
+var _foliage_mats: Array = []
 
 var wind := Vector3(Wind.BASE_SPEED, 0.0, 0.0)
 var _wind_time := 0.0
@@ -834,6 +838,7 @@ func _build_range() -> void:
 		var grass_sh := Shader.new()
 		grass_sh.code = Shaders.GRASS_SHADER
 		grass_mat.shader = grass_sh
+		_foliage_mats.append(grass_mat)
 		_build_grass_tufts(grass_mat)
 
 
@@ -1031,10 +1036,13 @@ func _leaf_card_texture(broad: bool) -> ImageTexture:
 	return tex
 
 
-func _leaf_card_mat(leaf_mat: Material, variant: int, broad: bool) -> StandardMaterial3D:
+func _leaf_card_mat(leaf_mat: Material, variant: int, broad: bool) -> ShaderMaterial:
 	var key := "%d:%d:%s" % [leaf_mat.get_instance_id(), variant, str(broad)]
 	if _leaf_card_mats.has(key):
 		return _leaf_card_mats[key]
+	if _leaf_card_shader == null:
+		_leaf_card_shader = Shader.new()
+		_leaf_card_shader.code = Shaders.LEAF_CARD_SHADER
 	var d: Color = leaf_mat.get_shader_parameter("leaf_dark")
 	var l: Color = leaf_mat.get_shader_parameter("leaf_light")
 	var base := Color((d.r + l.r) * 0.5, (d.g + l.g) * 0.5, (d.b + l.b) * 0.5) * 3.4
@@ -1042,18 +1050,17 @@ func _leaf_card_mat(leaf_mat: Material, variant: int, broad: bool) -> StandardMa
 		base = Color(base.r * 1.20, base.g * 1.02, base.b * 0.82)
 	elif variant == 2:
 		base = Color(base.r * 0.84, base.g * 1.04, base.b * 1.04)
-	var m := StandardMaterial3D.new()
-	m.albedo_texture = _leaf_card_texture(broad)
-	m.albedo_color = base
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-	m.alpha_scissor_threshold = 0.45
-	m.cull_mode = BaseMaterial3D.CULL_DISABLED
-	m.vertex_color_use_as_albedo = true
-	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	m.roughness = 0.95
-	m.backlight_enabled = true
-	m.backlight = Color(0.18, 0.24, 0.09)
+	# ShaderMaterial instead of StandardMaterial3D so the cards can share the
+	# grass wind field: LEAF_CARD_SHADER reproduces the old atlas + vertex-colour
+	# tint, 0.45 alpha scissor, two-sided lighting and backlight, and adds a
+	# gentle crown sway anchored at the trunk.
+	var m := ShaderMaterial.new()
+	m.shader = _leaf_card_shader
+	m.set_shader_parameter("card_tex", _leaf_card_texture(broad))
+	m.set_shader_parameter("tint_color", base)
+	m.set_shader_parameter("backlight_color", Color(0.18, 0.24, 0.09))
 	_leaf_card_mats[key] = m
+	_foliage_mats.append(m)
 	return m
 
 
@@ -2443,6 +2450,7 @@ func _build_mission_grass(r: Node3D) -> void:
 	gmat.set_shader_parameter("root_color", Color(0.060, 0.078, 0.036))
 	gmat.set_shader_parameter("tip_color", Color(0.240, 0.255, 0.125))
 	gmat.set_shader_parameter("dry_color", Color(0.350, 0.295, 0.155))
+	_foliage_mats.append(gmat)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = mesh
@@ -3872,6 +3880,16 @@ func _process(delta: float) -> void:
 		_was_captured = captured
 		_wind_time += delta
 		wind = Wind.deck_vector(_wind_time)
+	# Foliage wind: one clock and the deck wind speed for every grass / leaf
+	# card material (the shaders read them per vertex; nothing per-instance on
+	# the CPU). CALM (Wind.scale 0) stills the grass, GUSTY sways it more.
+	if not _foliage_mats.is_empty():
+		var wind_strength := clampf(wind.length() / Wind.BASE_SPEED, 0.0, 2.0)
+		for fm in _foliage_mats:
+			var sm := fm as ShaderMaterial
+			if sm != null:
+				sm.set_shader_parameter("wind_t", _time)
+				sm.set_shader_parameter("wind_strength", wind_strength)
 	# The mover patrols its own lane to the right of the static targets; at
 	# +/-3 m around x=2.5 its body used to cross the 600/700/800 m aim lines.
 	if moving_target != null and not test_mode:
