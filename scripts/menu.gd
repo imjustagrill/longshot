@@ -136,6 +136,7 @@ func _build() -> void:
 	# background bleed-through.
 	_label(_main_root, Vector2(600, 640), "LONGSHOT RANGE  ·  GODOT 4.8 WEB BUILD", 13, Color(0.62, 0.68, 0.68, 0.75))
 	_label(_main_root, Vector2(600, 664), "Real projectile  ·  gravity  ·  quadratic drag  ·  crosswind  ·  zeroing solver", 13, Color(0.62, 0.68, 0.68, 0.62))
+	_label(_main_root, Vector2(600, 688), "Audio (CC0, Freesound): Zott820 — bolt cycle  ·  AugustSandberg — reload", 12, Color(0.62, 0.68, 0.68, 0.62))
 
 
 func _screen_root() -> Control:

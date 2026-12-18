@@ -699,7 +699,13 @@ func _ready() -> void:
 	# velocity * delta. At 0.3x slow motion that guess is ~4 m, which put the
 	# camera in front of the round and left only a clipped blob at the edge.
 	process_priority = 10
-	test_mode = "--selftest" in OS.get_cmdline_user_args()
+	# Harness hook: only honour --selftest in editor/debug builds (the editor
+	# binary sets both; release export templates set neither). This keeps the
+	# test path unreachable from a shipped desktop executable.
+	test_mode = false
+	if "--selftest" in OS.get_cmdline_user_args():
+		if OS.has_feature("editor") or OS.is_debug_build():
+			test_mode = true
 	Engine.time_scale = 1.0
 	_setup_input()
 	_setup_environment()
