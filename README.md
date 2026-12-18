@@ -11,12 +11,15 @@ projectile, not a hitscan.
 
 More captures in [docs/screenshots/](docs/screenshots/).
 
+**Latest test build:** [v0.9.6-win-test](https://github.com/imjustagrill/longshot/releases/tag/v0.9.6-win-test) (Windows .exe, Dec 2026) — see [Project status](#project-status) for what's done and what's open.
+
 New contributors: see [docs/DEVELOPER.md](docs/DEVELOPER.md) for the file map, frozen invariants, and the build/verify/deploy recipe.
 
 ## Table of Contents
 
 - [Screenshots](#screenshots)
-- [Play (web build)](#play-web-build)
+- [Project status](#project-status)
+- [Play](#play)
 - [Controls](#controls)
 - [Ballistics model](#ballistics-model)
 - [Targets and impact damage](#targets-and-impact-damage)
@@ -33,13 +36,40 @@ mission map, blood, cover and return fire, infiltration, free practice,
 visuals, audio, HUD details, compound, valley shading, foliage and wind) now
 live in [docs/DEVLOG.md](docs/DEVLOG.md).
 
-## Play (web build)
+## Project status
 
-Open the exported build from the dashboard server:
+The ship target is a **Windows .exe for Steam**. The web build is only a test
+harness. Latest pre-release: **v0.9.6-win-test** (2026-12-18).
 
-    http://<host>:8765/longshot/
+Recently done:
 
-The same path is available through the existing Cloudflare tunnel.
+- Windows export with the Forward+ renderer (`v0.9.2-win-test` onward)
+- Graphics pass: Poly Haven photo textures, triplanar rock/building/trunk shading (`v0.9.4`)
+- Trees and grass rebuilt, dirt-impact puff capped to real size (`v0.9.5`)
+- Main menu cleanup, full LOADOUT screen with 3D rifle preview, reworked vapor cone (`v0.9.6`)
+
+Open issues ([full list](https://github.com/imjustagrill/longshot/issues)):
+
+- [#1](https://github.com/imjustagrill/longshot/issues/1) Windows build — exports and ships as test builds; still needs a confirmed run on the target PC (mouse capture, Esc, shaders)
+- [#3](https://github.com/imjustagrill/longshot/issues/3) Measure frame rate on real hardware (denser foliage since v0.9.5)
+- [#4](https://github.com/imjustagrill/longshot/issues/4) Audio mix has never been checked by ear
+- [#5](https://github.com/imjustagrill/longshot/issues/5) Graphics polish backlog (Kestrel viewmodel/hands, buildings, scope glass)
+- [#7](https://github.com/imjustagrill/longshot/issues/7) Ship-build checklist — in-game credits screen still missing
+- [#2](https://github.com/imjustagrill/longshot/issues/2) Self-test gaps (kept small on purpose)
+- [#8](https://github.com/imjustagrill/longshot/issues/8) CI: run the self-test on every push
+- [#9](https://github.com/imjustagrill/longshot/issues/9) Split `main.gd` (~4.2k lines) into modules
+- [#13](https://github.com/imjustagrill/longshot/issues/13) Content backlog: more missions and drills
+
+## Play
+
+**Windows:** download `longshot.exe` from the
+[latest release](https://github.com/imjustagrill/longshot/releases). It is
+unsigned, so SmartScreen will warn: click *More info → Run anyway*. Needs a
+DirectX 12 / Vulkan capable GPU.
+
+**Web test harness:** the exported web build is served from the dashboard
+server at `http://<host>:8765/longshot/` (and through the Cloudflare tunnel).
+It uses the simpler Compatibility renderer, so it looks worse than the .exe.
 
 ## Controls
 
@@ -125,8 +155,9 @@ Power resolves to `max(1, gun power + ammo power - 1)`. The **SUPPRESSOR**
 (`X`) fits a can on the muzzle, hides the muzzle flash and swaps the shot for
 the muffled `assets/audio/shot_suppressed.wav`; it does not change ballistics.
 Subsonic rounds use the muffled report with or without the can. Keys `1`–`5`
-pick a rifle, `C` cycles ammunition, `X` toggles the suppressor; the boot
-screen's LOADOUT strip does the same and the choice persists in
+pick a rifle, `C` cycles ammunition, `X` toggles the suppressor. The **LOADOUT** screen
+(main menu or pause menu) does the same with a rotating 3D preview of the
+rifle, stat bars and ammo descriptions; the choice persists in
 `user://longshot.cfg`. The HUD shows it on the `GUN` info line.
 
 ## Targets and impact damage
@@ -166,16 +197,16 @@ fragmentation (`scripts/fragments.gd`).
     export_presets.cfg        Web (preset.0) and Windows Desktop (preset.1) presets
     assets/audio/             shot/impact WAVs + real bolt/reload clips
     assets/guns/              CC0 GLB rifles for Badger, Bruin, Jackal, Trapper
-    scripts/main.gd           world, player, range, input, firing, slow-mo, reset, self-test
+    scripts/main.gd           world, player, range, input, firing, slow-mo, reset
     scripts/ballistics.gd     drag/gravity model + zero solver
     scripts/wind.gd           time + downrange dynamic wind model
-    scripts/bullet.gd         simulated round + bullet mesh/trail + vapor cone + ray-cast sub-steps
+    scripts/bullet.gd         simulated round + bullet mesh/trail + refraction vapor cone + ray-cast sub-steps
     scripts/predict.gd        shared look-ahead used by the impact marker and hit-only slow-mo
     scripts/pierce.gd         mesh-carving impact damage (hole outlines, torn walls, splinters)
     scripts/fragments.gd      physics-based bullet/plate fragmentation shards
     scripts/loadout.gd        rifle and ammunition tables shared by main, menu and selftest
     scripts/gun_skin.gd       fits the GLB rifles onto the first-person viewmodel
-    scripts/menu.gd           title, pause, settings and loadout cards
+    scripts/menu.gd           title, pause, settings, controls and LOADOUT screens
     scripts/enemy.gd          Kestrel Valley mission enemies
     scripts/fx.gd             muzzle smoke, impact dust, distance-scaled effect helpers
     scripts/hud.gd            scope shader mask, readouts, stats strip, buttons
@@ -216,34 +247,21 @@ Current output (2026-12-18, after the impact-damage pass):
 
 Copy `../build/longshot/*` into the dashboard's `longshot/` folder to serve it.
 
-## Windows Desktop export (issue #1, 2026-12-18)
+## Windows Desktop export
 
-`export_presets.cfg` now carries a `Windows Desktop` preset (`preset.1`) next to
-the Web preset (`preset.0`, unchanged). It targets `Windows Desktop`,
-`binary_format/architecture="x86_64"`, embeds the `.pck`
-(`binary_format/embed_pck=true`, single `.exe` for Steam), exports all
-resources except `build/*`, writes to `../build/longshot/longshot.exe`, and keeps
-the project's `gl_compatibility` renderer.
+`export_presets.cfg` has a `Windows Desktop` preset (`preset.1`, x86_64,
+embedded `.pck`, single `.exe` for Steam) next to the Web preset (`preset.0`).
+Godot 4.8 Windows export templates are installed, and every `vX-win-test`
+release is built this way:
 
     Godot_v4.8-stable_linux.x86_64 --headless --path /opt/data/godot/longshot \
       --export-release "Windows Desktop" ../build/longshot/longshot.exe
 
-**Template status:** Godot 4.8 Windows export templates are NOT installed in
-this container. `~/.local/share/godot/export_templates/4.8.stable/` contains
-only the `web_*` zips (`version.txt` = `4.8.stable`); `windows_debug_x86_64.exe`
-and `windows_release_x86_64.exe` are absent, so the preset loads and validates
-but the export stops with "No export template found at the expected path".
-Installing the 4.8.stable Windows templates (or pointing the preset's
-`custom_template/debug|release` at them) is all that is needed to build.
-
-**Unverified until a template and a Windows desktop run it:** shader
-compilation on the native compatibility renderer outside WebGL, mouse capture
-and Esc handling on desktop (the Web path relies on pointer-lock loss), the
-audio mix (no listening pass), frame rate on the RTX 4070 Ti target machine, and
-confirmation that `JavaScriptBridge` / `OS.has_feature("web")` harness code is
-inert in the desktop build (it is gated on `OS.has_feature("web")` and is
-expected to be skipped). The Web preset still exports cleanly and the headless
-`--selftest` still passes after this change.
+Renderer: `project.godot` uses **Forward+** on desktop and
+**Compatibility** for web and mobile (`rendering_method.web` /
+`.mobile`). The build machine has no GPU, so desktop visuals, mouse
+capture/Esc, audio and frame rate are only confirmed by running the .exe on
+Windows (issues #1, #3, #4).
 
 ## Credits
 
@@ -274,7 +292,7 @@ game's credits screen. All other audio (`sniper_shot.wav` and the four
 third-party source (see the Audio sections above).
 
 The game also needs these credits in a shipped credits screen — the in-game
-credits UI is not built yet.
+credits UI is not built yet (issue #7).
 
 - Textures: Poly Haven (CC0) — leafy_grass, rocky_trail, rock_face_03, snow_02, concrete_wall_003, corrugated_iron_02, gravelly_sand, asphalt_02, fine_grained_wood.
 

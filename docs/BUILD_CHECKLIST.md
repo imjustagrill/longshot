@@ -34,15 +34,14 @@ the build/date next to the PR or release.
 
 ## Content and copy audit
 
-- [ ] **Audio credits screen/line present.** The boot menu footer carries the
-      CC0 attribution line: `Audio (CC0, Freesound): Zott820 — bolt cycle ·
-      AugustSandberg — reload`. Confirm it renders unclipped at 1280x720 (and
-      if a full credits screen is added later, it names both recordings and
-      their Freesound URLs; see README.md § Audio).
+- [ ] **Credits screen present.** An in-game credits screen (not built yet)
+      names the Freesound recordings (Zott820, AugustSandberg), Poly Haven
+      textures and the Mega Weapon Pack rifles; see README.md § Credits. The
+      Steam page needs the AI-generated content disclosure for the rifles.
 - [ ] **Title / menu copy review.** Working title "Longshot Range" /
       "LONGSHOT" and all boot/pause/result copy read correctly, no placeholder
-      text, spelling checked, "GODOT 4.8 WEB BUILD" footer is accurate for the
-      build being shipped.
+      text, spelling checked, menu footer (currently "EARLY TEST BUILD") is
+      accurate for the build being shipped.
 - [ ] **Controls text.** The CONTROLS panel in `scripts/menu.gd` matches the
       bindings in `scripts/main.gd` (`W A S D`, Mouse/Arrows, Right mouse,
       Left mouse/Space, Q/E, Mouse wheel, R, T, B, Shift, Esc) and covers the

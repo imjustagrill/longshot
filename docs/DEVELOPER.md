@@ -8,7 +8,7 @@ how to build and verify" reference. Godot **4.8**, Web export only.
 
 | File | Lines | Owns |
 |---|---:|---|
-| `project.godot` | — | `renderer/rendering_method="gl_compatibility"`, 1280x720, `main_scene="res://main.tscn"` |
+| `project.godot` | — | `rendering_method="forward_plus"` (desktop), `gl_compatibility` for web/mobile, 1280x720, `main_scene="res://main.tscn"` |
 | `main.tscn` | — | One `Node3D` (`Main`) with `scripts/main.gd` attached; there are no editor-authored scenes |
 | `export_presets.cfg` | — | Web preset: `thread_support=false`, `export_path="../build/longshot/index.html"`, excludes `build/*` |
 | `scripts/ballistics.gd` | 55 | **Pure math**, `extends RefCounted`, all `static`, no nodes or scene tree: `accel()`, `simulate()`, `zero_angle()`, and the three frozen constants |
@@ -121,13 +121,15 @@ Repo used for builds: `/opt/data/godot/longshot`. Export output:
   contains `start=pad`, dropping straight onto the mission perch for screenshot
   and inspection passes. It is skipped in `test_mode` and unavailable on
   desktop/headless. Do not let it become a gameplay path in the selftest.
-- **Procedural visuals only**: no imported art, textures, models or HDRIs.
-  Everything is primitives, `ArrayMesh`/lathe geometry, generated shaders and
-  runtime-generated leaf-card textures. New assets must be built in code.
-- **`gl_compatibility` renderer**: `project.godot` sets
-  `renderer/rendering_method="gl_compatibility"` for desktop and mobile, and
-  the Web preset targets the same path. Stick to GLES3-compatible shaders:
-  no compute, no Forward+ features. Shader code that must run in the Web export
+- **Mostly procedural visuals**: geometry is primitives, `ArrayMesh`/lathe
+  meshes and generated shaders. The only imported art is CC0: Poly Haven
+  photo textures (`assets/textures/`, used as detail over the procedural
+  palette) and the Mega Weapon Pack GLB rifles (`assets/guns/`). Credit any
+  new asset in README § Credits.
+- **Renderers**: desktop (the ship target) runs **Forward+**; web and mobile
+  use `gl_compatibility` via `rendering_method.web` / `.mobile`. Every shader
+  must still compile on Compatibility so the web test harness works: no
+  compute, nothing Forward+-only. Shader code that must run in the Web export
   has to be plain Godot shading language (see `bullet.gd`'s vapor cone and
   `main.gd` shader constants).
 - **GDScript comments use `#`** — never `//` in a `.gd` file. `//` only appears
