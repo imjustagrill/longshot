@@ -442,6 +442,59 @@ func run() -> void:
 		print("SELFTEST FAIL: fullscreen must be disabled in headless/web")
 	mp.free()
 
+	# Persistent settings (issue #9): defaults equal the pre-settings behaviour
+	# (1.0x sens, 62 deg hip FOV, HIGH quality, stock keys); a round-trip
+	# through user://settings.cfg restores every value; and the keybind +
+	# quality appliers hit the real InputMap / Environment.
+	var Sgc = host.SettingsScript
+	var st = Sgc.new()
+	var defaults_ok: bool = absf(st.sens - 1.0) < 0.0001 and absf(st.fov - host.HIP_FOV) < 0.001 and st.quality == 2 \
+		and st.bindings.has("fire") and st.bindings["fire"].size() == 2 \
+		and st.binding_label("fire") == "MOUSE LEFT / SPACE" and st.binding_label("scope") == "MOUSE RIGHT" \
+		and st.binding_label("pause") == "ESCAPE" and st.binding_label("reload") == "R"
+	var st_path := "user://settings_selftest.cfg"
+	st.sens = 1.35
+	st.fov = 76.0
+	st.quality = 0
+	st.rebind("reload", Sgc.tok_key(KEY_K), st_path)
+	st.save_settings(st_path)
+	var st2 = Sgc.new()
+	var loaded_ok: bool = st2.load_settings(st_path) \
+		and absf(st2.sens - 1.35) < 0.001 and absf(st2.fov - 76.0) < 0.01 and st2.quality == 0 \
+		and st2.binding_label("reload") == "K"
+	var missing_ok: bool = not Sgc.new().load_settings("user://settings_selftest_missing.cfg")
+	# Keybind applier: InputMap now carries K for reload; reset restores R.
+	# Quality LOW switches SSAO / SSIL / glow off; HIGH keeps today's set.
+	st2.apply_keys()
+	var rl_ev: Array = InputMap.action_get_events("reload")
+	var bind_ok: bool = rl_ev.size() == 1 and rl_ev[0] is InputEventKey and rl_ev[0].physical_keycode == KEY_K
+	st2.reset_defaults()
+	st2.apply_keys()
+	rl_ev = InputMap.action_get_events("reload")
+	bind_ok = bind_ok and rl_ev.size() == 1 and rl_ev[0].physical_keycode == KEY_R
+	var t_env := Environment.new()
+	st2.quality = 0
+	st2.apply_quality(t_env, null, null)
+	var low_ok: bool = not t_env.ssao_enabled and not t_env.glow_enabled and not t_env.ssil_enabled
+	st2.quality = 2
+	st2.apply_quality(t_env, null, null)
+	var high_ok: bool = t_env.ssao_enabled and t_env.glow_enabled and t_env.ssil_enabled
+	print("selftest user settings: defaults %s, round-trip %s, bind/quality %s (low %s high %s)" % [
+		str(defaults_ok), str(loaded_ok and missing_ok), str(bind_ok and low_ok and high_ok), str(low_ok), str(high_ok),
+	])
+	if not defaults_ok:
+		fails += 1
+		print("SELFTEST FAIL: user settings defaults drifted from today's behaviour")
+	if not (loaded_ok and missing_ok):
+		fails += 1
+		print("SELFTEST FAIL: settings.cfg round-trip failed")
+	if not (bind_ok and low_ok and high_ok):
+		fails += 1
+		print("SELFTEST FAIL: keybind / quality preset did not apply")
+	if FileAccess.file_exists(st_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(st_path))
+	# settings.gd extends RefCounted: no free(), it releases at scope exit.
+
 	# Loadout table: Kestrel + MATCH must reproduce the frozen 820 m/s and
 	# drag 0.0011, subsonic overrides to 320 m/s with more drag so a 400 m
 	# flat shot is much slower and drops further, and BRUIN .50 / HOLLOW

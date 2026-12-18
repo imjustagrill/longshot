@@ -1000,3 +1000,44 @@ about local Z one chamber per shot (`side_cyl_rest`). `_side_reset()` / `_side_r
 on `SideViewmodel` is untouched. Smoke exit 0 clean; selftest `SELFTEST PASS (fails=0)`. Not
 verifiable headless: the exact first-person look (hand-grip fit, sky-env brightness of the GLB
 materials with GunSkin's textures) needs the parent's GPU screenshot pass.
+
+## Settings menu: sensitivity, FOV, quality, keybinds (2026-12-18)
+
+- New `scripts/settings.gd` (RefCounted) owns the persistent player settings: `sens` slider
+  (0.25–2.5x, step 0.05, default 1.0), hip `fov` slider (50–90 deg, default 62 = `HIP_FOV`),
+  quality preset `LOW / MEDIUM / HIGH` (default HIGH) and keybinds for `fire`, `scope`, `reload`,
+  `zero_up`, `zero_down`, `pause`, `bullet_cam`. Defaults match the old behaviour exactly
+  (1.0x, 62 deg, HIGH render set, LMB + Space fire, RMB scope, R reload, wheel zero, Esc pause,
+  B bullet-follow), so an untouched install plays as before.
+- Persistence: `user://settings.cfg` via `ConfigFile` (`[look] sens/fov`, `[quality] preset`,
+  `[keys] bindings` as `key:<physical_keycode>` / `mouse:<button_index>` tokens). `load_settings()`
+  resets to defaults and returns false when the file is missing or unreadable; `save_settings()`
+  ignores write errors so the web build keeps running with in-memory values when `user://` is not
+  writable. `main.gd` loads it in `_ready()` right after `_setup_input()` for both the first
+  mission and the boot menu; test mode keeps defaults so the selftest baseline stays frozen.
+- How the values apply: `main.gd` adds `hip_fov` (replaces `HIP_FOV` in the hip camera, scope-exit
+  target, mouse and keyboard look scaling) and `_apply_settings()` sets `sens_scale`, `hip_fov`,
+  `cam.fov`, the environment glow/SSAO/SSIL, the sun's cascade count (2 vs 4 splits), viewport
+  MSAA / FXAA, `RenderingServer.directional_shadow_atlas_set_size()` and
+  `directional_soft_shadow_filter_set_quality()`. The scope FOV comes from `_scope_fov()` and is
+  untouched; releasing the scope eases back to the chosen hip FOV (verified headless: 82 -> 3.10
+  deg -> 82). `_sun` is now kept on the host for `apply_quality()`.
+- Input: the old hardcoded branches in `_unhandled_input()` (LMB/Space fire, RMB scope, wheel
+  zero, Esc pause, B bullet-follow, R reload) are now InputMap actions with those same defaults
+  added in `_setup_input()`. `settings.apply_keys()` rewrites the action events and is called at
+  boot and on every Settings change, so rebinds take effect immediately; the uncaptured
+  left-click grab and the browser pointer-lock fallback stay hardwired. Conflicting rebinds swap
+  bindings with the displaced action instead of duplicating or leaving it unbound.
+- UI: the SETTINGS screen (already reachable from the main menu and the pause card through their
+  own SETTINGS buttons) is now a two-card layout over a dimmed shade: GAME keeps wind / bullet
+  follow / hit cam / fullscreen / volume (the old 4-step sensitivity row is replaced by the
+  slider); VIEW & CONTROLS holds the two sliders with live value labels, the three quality
+  buttons (active preset highlighted) and seven binding buttons. Clicking a binding arms it
+  ("PRESS A KEY..."), the next key or mouse button rebinds via `menu._input()`, Esc cancels, and
+  RESET DEFAULTS restores every value. No new assets; existing `_button` / `_card` / `_label`
+  styles are reused.
+- Selftest: +3 assertions (defaults equal today's behaviour; settings.cfg round-trip including
+  reload -> K and missing-file fallback; keybind applier writes InputMap and LOW/HIGH quality
+  toggles SSAO/SSIL/glow on a real Environment). `SELFTEST PASS (fails=0)`, smoke exit 0.
+  Unverified without a display: actual slider drag feel, shadow cascade visual quality, and
+  rebinding by clicking a real mouse button.
