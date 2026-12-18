@@ -694,3 +694,6 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
   harness). SSAO + SSIL on, 8k directional shadows, soft shadow quality 3,
   MSAA 4x, 4x anisotropic. Verified shaders compile and render in the web
   build (v116); Forward+ itself is only visible in the Windows exe.
+
+## Dirt impact size fix (2026-12-18)
+- Dirt/rock/wood strike puffs scaled with range/10 (vs=40 at 400 m -> ~13 m cloud). Capped vs at 3 and speed scale at 1.5: a ~1 m plume, still visible through the scope. Steel flash unchanged.

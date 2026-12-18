@@ -78,6 +78,12 @@ static func spawn_marker(host, pos: Vector3, surface: String = "steel") -> void:
 			var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.0, 1.5), randf_range(-1.0, 1.0)).normalized()
 			fx_ball(host, pos, 0.012 * vs, Color(1.0, 0.76, 0.32), randf_range(0.28, 0.55), 0.55, 1.0, d * randf_range(2.5, 7.5) * vsp, true, 0.55, 3.0)
 	else:
+		# Dirt/rock/wood use real-world size instead of range/10: at 400 m that
+		# made vs = 40, a 3.2 m ball growing 4.2x into a ~13 m artillery-sized
+		# cloud (user report), and the scope's zoom already magnifies the strike.
+		# Cap 3 = a ~1 m plume, still ~4 % of a 10x scope's view at 400 m.
+		vs = minf(vs, 3.0)
+		vsp = minf(vsp, 1.5)
 		var dust := Color(0.60, 0.53, 0.40)
 		var chip := Color(0.46, 0.40, 0.30)
 		if surface == "wood":
