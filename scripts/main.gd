@@ -2995,10 +2995,11 @@ func _process(delta: float) -> void:
 				t.set_meta("fall_t", ft)
 				# Topple time scales with sqrt(mass): a 5 kg plywood silhouette
 				# drops ~2x faster than a 40 kg armour plate.
-				# 0.85 s stagger before the tip starts so the punched-out hole and
-				# splintered rim are readable in the hit-cam and when the scope
-				# returns, instead of the silhouette dropping out of frame.
-				var f: float = clampf((ft - 0.85) / maxf(float(t.get_meta("fall_time", 0.42)), 0.05), 0.0, 1.0)
+				# 1.6 s stagger before the tip starts: the hit-cam (1.0 s) plays
+				# first and then the scope returns to a still-standing plate for
+				# ~0.6 s with the punched-out hole on it, instead of the
+				# silhouette already gone when the scope comes back.
+				var f: float = clampf((ft - 1.6) / maxf(float(t.get_meta("fall_time", 0.42)), 0.05), 0.0, 1.0)
 				piv.rotation.x = -1.45 * f * f
 				if f >= 1.0 and not t.has_meta("down"):
 					t.set_meta("down", true)
@@ -3651,7 +3652,7 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 	_bullet_cam_delay_until = 0
 	if b == active_bullet:
 		active_bullet = null
-		bullet_cam_hold_until = Time.get_ticks_msec() + 1500
+		bullet_cam_hold_until = Time.get_ticks_msec() + 1000
 	var pos: Vector3 = result["position"]
 	var shot_time: float = result["time"]
 	var drop_cm: float = float(result["drop"]) * 100.0
@@ -3866,11 +3867,12 @@ func _enemy_shot(en) -> void:
 
 func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_def: Dictionary) -> void:
 	# Permanent local damage where the round struck, parented to the plate
-	# pivot so it tips over with the target. Radii are exaggerated from the
-	# 8 mm bullet because at 100-800 m the scope only gives the chest ~34 px;
-	# the mark is mostly dark (charred hole + torn lip + radial cracks) so it
-	# contrasts against the pale bullseye rings instead of blending into them.
-	# Size scales with the cube root of bullet mass (.50 > .308).
+	# pivot so it tips over with the target and stacks across shots. Radii are
+	# exaggerated from the 8 mm bullet because at 100-800 m the scope only
+	# gives the chest ~34 px, and the marks are mostly dark (torn hole, peeled
+	# metal, splinter shadows) so they contrast with the pale bullseye rings.
+	# Edges are jittered polygons, not cylinders: a perfect circle read as a
+	# painted dot through the scope. Size scales with cuberoot of bullet mass.
 	if hit_root == null or not is_instance_valid(hit_root):
 		return
 	var piv: Node3D = hit_root
@@ -3878,103 +3880,103 @@ func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_d
 		piv = hit_root.get_meta("pivot")
 	var kind: String = str(hit_root.get_meta("kind", "armor"))
 	var kdef: Dictionary = TARGET_KIND_DEFS.get(kind, TARGET_KIND_DEFS["armor"])
-	var r: float = 0.20 * pow(maxf(float(gun_def.get("mass_g", 9.7)), 1.0) / 9.7, 1.0 / 3.0)
+	var r: float = 0.17 * pow(maxf(float(gun_def.get("mass_g", 9.7)), 1.0) / 9.7, 1.0 / 3.0)
 	var lp: Vector3 = piv.to_local(pos)
 	# Colliders sit proud of the visible plates; snap the mark onto the front
 	# face, and in front of the painted chest rings (top at z = 0.104) so the
 	# damage is never buried under the bullseye.
 	lp.z = maxf(0.02 + float(kdef["thick"]) * 0.5, 0.104) + 0.005
-	var dark := _mat(Color(0.016, 0.016, 0.018), 0.95, 0.0)
-	var hole := MeshInstance3D.new()
-	var hmesh := CylinderMesh.new()
-	hmesh.top_radius = r * 0.70
-	hmesh.bottom_radius = r * 0.70
-	hmesh.height = 0.006
-	hmesh.radial_segments = 14
-	hole.mesh = hmesh
-	hole.material_override = dark
-	hole.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-	hole.position = lp
-	piv.add_child(hole)
+	var dark := _flat_mat(Color(0.012, 0.012, 0.015), 0.95, 0.0)
+	# Backing torn rim first (behind), hole in front of it.
 	if surface == "steel":
-		# Dented, torn lip: a dim steel ring with a thin bright edge just
-		# behind it, plus dark radial cracks running out from the hole.
-		var bare := _mat(Color(0.50, 0.52, 0.56), 0.45, 0.75)
-		var lip := _mat(Color(0.10, 0.11, 0.13), 0.60, 0.5)
-		var rim := MeshInstance3D.new()
-		var rm := CylinderMesh.new()
-		rm.top_radius = r * 1.36
-		rm.bottom_radius = r * 1.36
-		rm.height = 0.004
-		rm.radial_segments = 14
-		rim.mesh = rm
-		rim.material_override = bare
-		rim.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		rim.position = lp + Vector3(0, 0, -0.004)
-		piv.add_child(rim)
-		var dent := MeshInstance3D.new()
-		var tm := TorusMesh.new()
-		tm.inner_radius = r * 0.82
-		tm.outer_radius = r * 1.26
-		tm.rings = 14
-		tm.ring_segments = 8
-		dent.mesh = tm
-		dent.material_override = lip
-		dent.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		dent.position = lp + Vector3(0, 0, -0.002)
-		piv.add_child(dent)
-		for i in 7:
-			var ang0: float = TAU * float(i) / 7.0 + randf_range(-0.3, 0.3)
-			_box(piv, Vector3(r * randf_range(0.9, 1.6), r * 0.16, 0.004), lp + Vector3(cos(ang0), sin(ang0), 0.0) * r * randf_range(1.25, 1.55) + Vector3(0, 0, -0.003), dark, Vector3(0, 0, rad_to_deg(ang0) + randf_range(-10.0, 10.0)))
+		var bare := _flat_mat(Color(0.56, 0.58, 0.62), 0.34, 0.85)
+		var lip := _flat_mat(Color(0.11, 0.12, 0.14), 0.60, 0.5)
+		_jagged_disc(piv, lp, r * 1.38, 0.26, bare, -0.004)
+		_jagged_disc(piv, lp, r * 1.06, 0.22, lip, -0.003)
 	elif surface == "wood":
-		# Punched-out hole with a shadowed rim and torn splinters fanning out.
-		var pale := _mat(Color(0.74, 0.60, 0.38), 0.88, 0.0)
-		var shade := _mat(Color(0.23, 0.16, 0.09), 0.92, 0.0)
-		var rim2 := MeshInstance3D.new()
-		var rm2 := CylinderMesh.new()
-		rm2.top_radius = r * 1.25
-		rm2.bottom_radius = r * 1.25
-		rm2.height = 0.004
-		rm2.radial_segments = 14
-		rim2.mesh = rm2
-		rim2.material_override = shade
-		rim2.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		rim2.position = lp + Vector3(0, 0, -0.003)
-		piv.add_child(rim2)
-		for i in 9:
-			var ang: float = TAU * float(i) / 9.0 + randf_range(-0.25, 0.25)
-			var col := pale if i % 2 == 0 else shade
-			var spl := _box(piv, Vector3(r * randf_range(1.3, 2.4), r * randf_range(0.18, 0.34), 0.005), lp + Vector3(cos(ang), sin(ang), 0.0) * r * randf_range(1.15, 1.45) + Vector3(0, 0, -0.001), col, Vector3(0, 0, rad_to_deg(ang) + randf_range(-14.0, 14.0)))
-			spl.name = "Splinter"
+		var pale := _flat_mat(Color(0.88, 0.76, 0.53), 0.88, 0.0)
+		var shade := _flat_mat(Color(0.24, 0.17, 0.10), 0.92, 0.0)
+		_jagged_disc(piv, lp, r * 1.42, 0.34, pale, -0.004)
+		_jagged_disc(piv, lp, r * 1.12, 0.28, shade, -0.003)
 	else:
-		var dustc := _mat(Color(0.58, 0.57, 0.54), 0.95, 0.0)
-		var shad := _mat(Color(0.22, 0.21, 0.20), 0.95, 0.0)
-		var crater := MeshInstance3D.new()
-		var cm := CylinderMesh.new()
-		cm.top_radius = r * 1.5
-		cm.bottom_radius = r * 1.25
-		cm.height = 0.006
-		cm.radial_segments = 12
-		crater.mesh = cm
-		crater.material_override = dustc
-		crater.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		crater.position = lp + Vector3(0, 0, -0.004)
-		piv.add_child(crater)
-		var core := MeshInstance3D.new()
-		var km := CylinderMesh.new()
-		km.top_radius = r * 0.9
-		km.bottom_radius = r * 0.75
-		km.height = 0.005
-		km.radial_segments = 12
-		core.mesh = km
-		core.material_override = shad
-		core.rotation_degrees = Vector3(90.0, 0.0, 0.0)
-		core.position = lp + Vector3(0, 0, -0.001)
-		piv.add_child(core)
+		var dustc := _flat_mat(Color(0.60, 0.59, 0.56), 0.95, 0.0)
+		var shad := _flat_mat(Color(0.24, 0.23, 0.22), 0.95, 0.0)
+		_jagged_disc(piv, lp, r * 1.58, 0.36, dustc, -0.005)
+		_jagged_disc(piv, lp, r * 1.12, 0.30, shad, -0.003)
+	_jagged_disc(piv, lp, r * 0.92, 0.24, dark, 0.0)
+	if surface == "steel":
+		# Peeled petals of bare plate bent toward the shooter (3D tilt so they
+		# catch light and cast onto the dark hole), plus hairline cracks.
+		var bare2 := _flat_mat(Color(0.64, 0.66, 0.70), 0.30, 0.9)
+		for i in 8:
+			var a: float = TAU * float(i) / 8.0 + randf_range(-0.3, 0.3)
+			_petal(piv, lp, r * 0.72, a, r * randf_range(0.5, 0.95), r * randf_range(0.26, 0.46), randf_range(0.35, 1.05), bare2, -0.002)
 		for i in 6:
-			var ang2: float = randf_range(0.0, TAU)
-			_box(piv, Vector3(r * randf_range(1.6, 3.0), r * 0.16, 0.004), lp + Vector3(cos(ang2), sin(ang2), 0.0) * r * randf_range(1.5, 1.9) + Vector3(0, 0, 0.001), dark, Vector3(0, 0, rad_to_deg(ang2) + randf_range(-20.0, 20.0)))
+			var a2: float = TAU * float(i) / 6.0 + randf_range(-0.4, 0.4)
+			var c := lp + Vector3(cos(a2), sin(a2), 0.0) * r * randf_range(1.35, 1.6) + Vector3(0, 0, -0.006)
+			_box(piv, Vector3(r * randf_range(0.7, 1.4), r * 0.09, 0.004), c, dark, Vector3(0, 0, rad_to_deg(a2) + randf_range(-8.0, 8.0)))
+	elif surface == "wood":
+		# Torn splinters standing proud of the face at mixed angles; pale chips
+		# over dark shadowed ones so the hole edge looks split, not drawn.
+		var pale2 := _flat_mat(Color(0.92, 0.81, 0.60), 0.88, 0.0)
+		var shade2 := _flat_mat(Color(0.27, 0.19, 0.11), 0.92, 0.0)
+		for i in 10:
+			var a3: float = TAU * float(i) / 10.0 + randf_range(-0.28, 0.28)
+			var col := pale2 if i % 2 == 0 else shade2
+			_petal(piv, lp, r * 0.70, a3, r * randf_range(0.6, 1.25), r * randf_range(0.16, 0.30), randf_range(0.15, 0.7), col, -0.001)
+		for i in 5:
+			var a4: float = randf_range(0.0, TAU)
+			var c2 := lp + Vector3(cos(a4), sin(a4), 0.0) * r * randf_range(1.4, 1.75) + Vector3(0, 0, -0.006)
+			_box(piv, Vector3(r * randf_range(0.9, 1.7), r * 0.12, 0.004), c2, dark, Vector3(0, 0, rad_to_deg(a4) + randf_range(-15.0, 15.0)))
+	else:
+		for i in 6:
+			var a5: float = randf_range(0.0, TAU)
+			var c3 := lp + Vector3(cos(a5), sin(a5), 0.0) * r * randf_range(1.55, 1.95) + Vector3(0, 0, -0.006)
+			_box(piv, Vector3(r * randf_range(1.0, 1.9), r * 0.13, 0.004), c3, dark, Vector3(0, 0, rad_to_deg(a5) + randf_range(-20.0, 20.0)))
 
+
+func _flat_mat(color: Color, roughness: float = 0.92, metallic: float = 0.0) -> StandardMaterial3D:
+	# Flat mark material: double-sided because petals tilt and the jagged discs
+	# are single fans with no back faces.
+	var m := _mat(color, roughness, metallic)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func _jagged_disc(piv: Node3D, center: Vector3, radius: float, jag: float, mat: Material, z: float, segs: int = 18) -> MeshInstance3D:
+	# Irregular torn-edged disc as a triangle fan with jittered radii.
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var pts: Array = []
+	for i in segs:
+		var a: float = TAU * float(i) / float(segs)
+		var rr: float = radius * (1.0 + randf_range(-jag, jag))
+		pts.append(Vector3(cos(a) * rr, sin(a) * rr, 0.0))
+	for i in segs:
+		st.set_normal(Vector3(0, 0, 1))
+		st.add_vertex(Vector3.ZERO)
+		st.add_vertex(pts[i])
+		st.add_vertex(pts[(i + 1) % segs])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	mi.position = center + Vector3(0, 0, z)
+	piv.add_child(mi)
+	return mi
+
+
+func _petal(piv: Node3D, center: Vector3, hinge: float, ang: float, length: float, width: float, tilt: float, mat: Material, z: float) -> void:
+	# Torn strip hinged at radius `hinge` on the hole rim and bent out toward
+	# +Z by `tilt` (rad), pointing along `ang` in the plate plane.
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(length, width, 0.007)
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	var b := Basis(Vector3(sin(ang), -cos(ang), 0.0), tilt) * Basis(Vector3(0, 0, 1), ang)
+	var dir := Vector3(cos(ang), sin(ang), 0.0)
+	mi.transform = Transform3D(b, center + dir * (hinge + length * 0.5 * cos(tilt)) + Vector3(0, 0, z + length * 0.5 * sin(tilt)))
+	piv.add_child(mi)
 func _spawn_marker(pos: Vector3, surface: String = "steel") -> void:
 	Fx.spawn_marker(self, pos, surface)
 

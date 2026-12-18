@@ -499,10 +499,10 @@ func run() -> void:
 	dmg.set_meta("kind", "armor")
 	host._apply_target_damage(dmg, Vector3(0.0, 1.2, 0.0), "steel", {"mass_g": 9.7})
 	var n308: int = dmg.get_child_count()
-	var r308: float = (dmg.get_child(0).mesh as CylinderMesh).top_radius
+	var r308: float = (dmg.get_child(0).mesh as Mesh).get_aabb().size.x
 	host._apply_target_damage(dmg, Vector3(0.0, 1.2, 0.0), "steel", {"mass_g": 42.0})
-	var r50: float = (dmg.get_child(n308).mesh as CylinderMesh).top_radius
-	print("selftest damage: %d nodes per steel hit | hole r .308 %.3f m, .50 %.3f m" % [n308, r308, r50])
+	var r50: float = (dmg.get_child(n308).mesh as Mesh).get_aabb().size.x
+	print("selftest damage: %d nodes per steel hit | mark dia .308 %.3f m, .50 %.3f m" % [n308, r308, r50])
 	if n308 < 4 or r50 <= r308:
 		fails += 1
 		print("SELFTEST FAIL: target damage marks missing or not mass-scaled")
