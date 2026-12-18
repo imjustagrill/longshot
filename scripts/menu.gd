@@ -198,6 +198,14 @@ func _build() -> void:
 	rule.size = Vector2(2, 720)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root.add_child(rule)
+	# Scrim over the right half so the bright sky and rifle viewmodel stay a
+	# faint backdrop behind the brief and loadout cards.
+	var rcol := ColorRect.new()
+	rcol.color = Color(0.016, 0.024, 0.030, 0.84)
+	rcol.position = Vector2(562, 0)
+	rcol.size = Vector2(718, 720)
+	rcol.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_root.add_child(rcol)
 
 	_main_root = _screen_root()
 	_build_main(_main_root)
@@ -212,9 +220,9 @@ func _build() -> void:
 
 	# Footer belongs to the boot screen only; over the pause card it read as
 	# background bleed-through.
-	_label(_main_root, Vector2(600, 640), "LONGSHOT RANGE  ·  GODOT 4.8 WEB BUILD", 13, Color(0.62, 0.68, 0.68, 0.75))
-	_label(_main_root, Vector2(600, 664), "Real projectile  ·  gravity  ·  quadratic drag  ·  crosswind  ·  zeroing solver", 13, Color(0.62, 0.68, 0.68, 0.62))
-	_label(_main_root, Vector2(600, 688), "Audio (CC0, Freesound): Zott820 — bolt cycle  ·  AugustSandberg — reload", 12, Color(0.62, 0.68, 0.68, 0.62))
+	_label(_main_root, Vector2(600, 646), "LONGSHOT RANGE  ·  GODOT 4.8 WEB BUILD", 13, Color(0.62, 0.68, 0.68, 0.75))
+	_label(_main_root, Vector2(600, 668), "Real projectile  ·  gravity  ·  quadratic drag  ·  crosswind  ·  zeroing solver", 13, Color(0.62, 0.68, 0.68, 0.62))
+	_label(_main_root, Vector2(600, 690), "Audio (CC0, Freesound): Zott820 — bolt cycle  ·  AugustSandberg — reload", 12, Color(0.62, 0.68, 0.68, 0.62))
 
 
 func _screen_root() -> Control:
@@ -262,54 +270,66 @@ func _build_main(p: Control) -> void:
 	controls.pressed.connect(func(): _open_sub("controls", "main"))
 	box.add_child(controls)
 
-	# Field notes on the open right-hand side: three short truths about the
-	# sim that a first-timer would otherwise have to learn by missing.
-	var notes := Panel.new()
-	notes.position = Vector2(620, 150)
-	notes.size = Vector2(600, 330)
-	notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	notes.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.72), Color(0.72, 0.65, 0.46, 0.45)))
-	p.add_child(notes)
-	_label(p, Vector2(648, 170), "RANGE NOTES", 18, Color(0.95, 0.88, 0.68))
-	var n1 := _label(p, Vector2(648, 212), "ELEVATION\nWheel up raises the zero in 100 m steps. A 200 m zero drops\n8 cm at 100 m and 300 cm at 800 m.", 15, Color(0.80, 0.85, 0.84))
-	n1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	n1.size = Vector2(545, 80)
-	var n2 := _label(p, Vector2(648, 300), "WIND\nFlags and the readout show the same wind the round feels.\nIt veers slowly from side to side and strengthens with distance.", 15, Color(0.80, 0.85, 0.84))
-	n2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	n2.size = Vector2(545, 80)
-	var n3 := _label(p, Vector2(648, 388), "BULLET FOLLOW\n[B] cuts to a chase camera in 0.3× time. The vapor cone and\nMach readout show the round crossing the sound barrier.", 15, Color(0.80, 0.85, 0.84))
-	n3.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	n3.size = Vector2(545, 80)
+	# Quiet control hint in the empty lower-left, aligned with the cards.
+	_label(p, Vector2(66, 648), "SPACE fire  ·  RMB scope  ·  Wheel zero  ·  R reload  ·  Esc pause", 13, Color(0.62, 0.68, 0.68, 0.75))
 
-	# Loadout strip under the range notes: pick rifle, ammunition and the
+	# Right-hand column: one brief card over one loadout card, on a scrim so
+	# the 3D range behind no longer competes with the text. The old version
+	# stacked three panels over the raw scene and the 46 px button minimum
+	# overflowed the 34 px loadout rows, collapsing the strip (01:12 shot).
+	var notes := Panel.new()
+	notes.position = Vector2(600, 56)
+	notes.size = Vector2(640, 342)
+	notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	notes.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.78), Color(0.72, 0.65, 0.46, 0.45)))
+	p.add_child(notes)
+	_label(p, Vector2(628, 76), "RANGE BRIEF", 18, Color(0.95, 0.88, 0.68))
+	var n1 := _label(p, Vector2(628, 116), "ELEVATION\nWheel up raises the zero in 100 m steps. A 200 m zero drops\n8 cm at 100 m and needs 9.8 mil of holdover at 800 m.", 15, Color(0.80, 0.85, 0.84))
+	n1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	n1.size = Vector2(584, 86)
+	var n2 := _label(p, Vector2(628, 214), "WIND\nFlags and the readout show the same wind the round feels.\nIt veers slowly from side to side and strengthens with distance.", 15, Color(0.80, 0.85, 0.84))
+	n2.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	n2.size = Vector2(584, 86)
+	var n3 := _label(p, Vector2(628, 312), "BULLET FOLLOW\n[B] cuts to a chase camera in 0.3× time. The vapor cone and\nMach readout show the round crossing the sound barrier.", 15, Color(0.80, 0.85, 0.84))
+	n3.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	n3.size = Vector2(584, 80)
+
+	# Loadout strip under the brief: pick rifle, ammunition and the
 	# suppressor before entering. 1-5 / C / X do the same in the field.
 	var lo := Panel.new()
-	lo.position = Vector2(600, 492)
-	lo.size = Vector2(600, 128)
+	lo.position = Vector2(600, 416)
+	lo.size = Vector2(640, 212)
 	lo.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	lo.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.72), Color(0.72, 0.65, 0.46, 0.45)))
+	lo.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.78), Color(0.72, 0.65, 0.46, 0.45)))
 	p.add_child(lo)
-	_label(p, Vector2(620, 500), "LOADOUT", 16, Color(0.95, 0.88, 0.68))
+	_label(p, Vector2(628, 430), "LOADOUT", 18, Color(0.95, 0.88, 0.68))
+	_label(p, Vector2(940, 434), "Keys 1–5 · C · X in the field", 13, Color(0.62, 0.68, 0.68, 0.85))
 	_gun_btn = _button("", false)
-	_gun_btn.position = Vector2(620, 526)
-	_gun_btn.size = Vector2(560, 34)
-	_gun_btn.custom_minimum_size = Vector2(560, 34)
+	_gun_btn.position = Vector2(628, 486)
+	_gun_btn.size = Vector2(584, 44)
+	_gun_btn.custom_minimum_size = Vector2(584, 44)
 	_gun_btn.pressed.connect(_cycle_gun)
 	p.add_child(_gun_btn)
 	_ammo_btn = _button("", false)
-	_ammo_btn.position = Vector2(620, 566)
-	_ammo_btn.size = Vector2(350, 30)
-	_ammo_btn.custom_minimum_size = Vector2(350, 30)
+	_ammo_btn.position = Vector2(628, 540)
+	_ammo_btn.size = Vector2(288, 44)
+	_ammo_btn.custom_minimum_size = Vector2(288, 44)
+	# 15 pt + clip_text so the two half-width buttons always stay inside the
+	# card's 640 px width whatever the label length.
+	_ammo_btn.add_theme_font_size_override("font_size", 15)
 	_ammo_btn.pressed.connect(_cycle_ammo)
 	p.add_child(_ammo_btn)
 	_supp_btn = _button("", false)
-	_supp_btn.position = Vector2(980, 566)
-	_supp_btn.size = Vector2(200, 30)
-	_supp_btn.custom_minimum_size = Vector2(200, 30)
+	_supp_btn.position = Vector2(924, 540)
+	_supp_btn.size = Vector2(288, 44)
+	_supp_btn.custom_minimum_size = Vector2(288, 44)
+	_supp_btn.add_theme_font_size_override("font_size", 15)
+	_ammo_btn.clip_text = true
+	_supp_btn.clip_text = true
 	_supp_btn.pressed.connect(_toggle_supp)
 	p.add_child(_supp_btn)
-	_loadout_info = _label(p, Vector2(620, 600), "", 13, Color(0.78, 0.84, 0.82))
-	_loadout_info.size = Vector2(560, 18)
+	_loadout_info = _label(p, Vector2(628, 592), "", 14, Color(0.78, 0.84, 0.82))
+	_loadout_info.size = Vector2(584, 22)
 	_refresh_loadout_labels()
 
 
@@ -547,11 +567,11 @@ func _refresh_loadout_labels() -> void:
 		return
 	var g: Dictionary = LoadoutScript.gun(int(values["gun"]))
 	var a: Dictionary = LoadoutScript.ammo(int(values["ammo"]))
-	_gun_btn.text = "RIFLE   %s   ·   %d m/s   ·   %d ROUNDS" % [
+	_gun_btn.text = "RIFLE   %s   ·   %d m/s   ·   %d rounds" % [
 		str(g["name"]), int(round(LoadoutScript.speed(g, a))), int(g["mag"]),
 	]
 	_ammo_btn.text = "AMMO   %s" % str(a["name"])
-	_supp_btn.text = "SUPPRESSOR   %s" % ("ON" if bool(values["supp"]) else "OFF")
+	_supp_btn.text = "SUPPRESSOR  %s" % ("ON" if bool(values["supp"]) else "OFF")
 	if _loadout_info != null:
 		_loadout_info.text = "%s  |  %s" % [
 			str(g["note"]), "subsonic 320 m/s, no sonic crack" if bool(a["dry"]) else str(a["name"]).to_lower(),
