@@ -779,3 +779,28 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 - `main.gd` adds `sfx_side_1911` / `sfx_side_rev` / `sfx_reload_1911` / `sfx_reload_rev` players and picks by `side_def["id"]`; the old `sfx_shot.pitch_scale = 1.55` hack is gone. Shots get ±3 % pitch jitter, reloads ±2 %; reload clips start on `_side_reload()` so the 2.4 s revolver clip ends with its cylinder shut inside the 2.4 s timer.
 - Loadout screen: the preview card splits into two turntables built by `_new_preview_turntable()` — rifle on the left (566 px), sidearm on the right (258 px) with the sidearm name above it. `SIDEARMS` entries gain `model` (Mega Weapon Pack ids 33291 *Target Pistol* -> `pistol_1911.glb`, 33297 *Magnum Revolver* -> `revolver_357.glb`); `_update_side_preview()` builds it through `GunSkin.build(path, 0.40, ...)` and the pivots swing half a cycle out of phase. The rifle note label is clipped to 520 px so it cannot run under the pistol pane.
 - Both GLBs ship with `KHR_mesh_quantization`, which Godot 4.8 refuses ("required extension not supported"); `@gltf-transform/cli dequantize` rewrote them to float32 (947 KB / 851 KB) and they import clean. No textures: flat colour materials only.
+
+## Skybox: photographic HDR panorama (2026-12-18)
+- User: "The sky box looks like pngs of a sky overlapping. Not a true skybox."
+  The old sky was `Shaders.SKY_SHADER`, a procedural `shader_type sky` that
+  painted a gradient plus two octaves of fbm noise clouds; the sharp
+  `smoothstep` cloud edges read as pasted-on 2D layers.
+- Replaced with a real sky dome: Poly Haven CC0 HDRI *Citrus Orchard (Pure
+  Sky)* 4k equirectangular (`assets/sky/citrus_orchard_4k.hdr`, 18.4 MB, ctex
+  33.5 MB), photography Dimitrios Savva / processing Jarod Guest,
+  <https://polyhaven.com/a/citrus_orchard_puresky>. Chosen because its sun
+  sits at 26.7 deg elevation (the DirectionalLight is at 27 deg) and it has
+  natural high cloud rather than a flat gradient (picked from 20 Pure Sky
+  candidates by thumbnail).
+- `SKY_SHADER` now maps `EYEDIR` to equirect UV (theta = atan(x, -z) + yaw,
+  phi = asin(y)) and samples the panorama; `yaw = 3.0369` rad rotates the
+  photographed sun (panorama azimuth 38 deg) onto the light direction
+  (azimuth -44 deg, elevation 27 deg). `Energy`/`tint` uniforms left in for
+  tuning without re-exporting.
+- `main.gd` `_setup_environment()` loads the HDR into the ShaderMaterial,
+  sets `sky.radiance_size = RADIANCE_SIZE_256`; ambient energy 0.52 and the
+  tonemap/fog settings left unchanged (web harness screenshot shows the
+  grass and terrain brightness unchanged).
+- `--import` clean, smoke exit 0, web pck grew 95.9 -> 129.4 MB (sky texture
+  uncompressed in pck; the import is lossless because web Compatibility does
+  not guarantee BC6H).

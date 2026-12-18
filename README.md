@@ -330,6 +330,17 @@ Steam AI-content disclosure applies. The Kestrel .308 keeps its procedural
 viewmodel. The suppressed shot sound `shot_suppressed.wav` is derived from the
 existing `sniper_shot.wav` recording above.
 
+### Skybox
+
+The sky is a real 360-degree HDR sky dome: `assets/sky/citrus_orchard_4k.hdr`,
+*Citrus Orchard (Pure Sky)* 4096 x 2048 from **Poly Haven**
+(<https://polyhaven.com/a/citrus_orchard_puresky>), photography Dimitrios
+Savva, processing Jarod Guest, **CC0 1.0 Universal** (retrieved 2026-12-18).
+`Shaders.SKY_SHADER` samples the equirectangular panorama by eye direction and
+`main.gd` yaw-rotates it so the photographed sun sits on the DirectionalLight.
+It replaces the earlier procedural noise-cloud sky, which read as overlapping
+2D cloud layers rather than a skybox.
+
 Both recordings are used under CC0 / public domain; CC0 does not require
 attribution legally, but credit is given here and is required in a shipped
 game's credits screen. All other audio (`sniper_shot.wav` and the four

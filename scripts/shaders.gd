@@ -9,62 +9,23 @@ extends RefCounted
 ## grass tufts, and the mission terrain.
 
 const SKY_SHADER := """
+// Photographic skybox: a Poly Haven CC0 360-degree equirectangular HDR
+// panorama (Citrus Orchard Pure Sky, 4k) sampled as a real sky dome, so the
+// clouds are one continuous sphere around the player instead of layered 2D
+// noise that read like overlapping PNG skies. yaw rotates the panorama so
+// the photographed sun lands on the DirectionalLight; energy tunes sky
+// brightness without re-exporting the HDR.
 shader_type sky;
-uniform vec3 top_color : source_color = vec3(0.10, 0.26, 0.54);
-uniform vec3 horizon_color : source_color = vec3(0.72, 0.80, 0.85);
-uniform vec3 ground_color : source_color = vec3(0.20, 0.24, 0.18);
-uniform vec3 sun_color : source_color = vec3(1.0, 0.88, 0.68);
-uniform vec3 cloud_lit : source_color = vec3(0.97, 0.95, 0.90);
-uniform vec3 cloud_shade : source_color = vec3(0.48, 0.55, 0.64);
-uniform float cloud_cover = 0.44;
-uniform float cloud_scale = 0.72;
-
-float hash21(vec2 p) {
-	p = fract(p * vec2(123.34, 456.21));
-	p += dot(p, p + 45.32);
-	return fract(p.x * p.y);
-}
-float vnoise(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	float a = hash21(i);
-	float b = hash21(i + vec2(1.0, 0.0));
-	float c = hash21(i + vec2(0.0, 1.0));
-	float d = hash21(i + vec2(1.0, 1.0));
-	return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);
-}
-float fbm(vec2 p) {
-	float v = 0.0;
-	float a = 0.5;
-	for (int i = 0; i < 5; i++) {
-		v += a * vnoise(p);
-		p = p * 2.03 + vec2(17.1, 9.3);
-		a *= 0.5;
-	}
-	return v;
-}
+uniform sampler2D panorama : filter_linear, repeat_enable;
+uniform float yaw = 3.0369;
+uniform float energy = 1.0;
+uniform vec3 tint : source_color = vec3(1.0, 1.0, 1.0);
 void sky() {
-	vec3 dir = normalize(EYEDIR);
-	float y = dir.y;
-	vec3 col = mix(horizon_color, top_color, pow(clamp(y, 0.0, 1.0), 0.55));
-	vec3 sun_dir = normalize(LIGHT0_DIRECTION);
-	float sun_dot = max(dot(dir, sun_dir), 0.0);
-	col += sun_color * (pow(sun_dot, 900.0) * 8.0 + pow(sun_dot, 24.0) * 0.20 + pow(sun_dot, 4.0) * 0.05);
-	if (y > 0.0) {
-		vec2 uv = dir.xz / (y + 0.16);
-		uv = uv * 0.65 + vec2(TIME * 0.004, TIME * 0.0015);
-		float n = fbm(uv * cloud_scale);
-		float detail = fbm(uv * cloud_scale * 4.1 + 4.0);
-		float c = smoothstep(1.0 - cloud_cover, 1.0 - cloud_cover + 0.17, n + (detail - 0.5) * 0.34);
-		vec3 cc = mix(cloud_shade, cloud_lit, clamp(0.30 + (n - 0.5) * 1.8 + detail * 0.42, 0.0, 1.0));
-		cc += sun_color * pow(sun_dot, 8.0) * 0.20;
-		col = mix(col, cc, c * smoothstep(0.0, 0.16, y) * 0.95);
-	} else {
-		col = mix(horizon_color, ground_color, clamp(-y * 4.0, 0.0, 1.0));
-	}
-	col = mix(col, horizon_color, pow(1.0 - clamp(abs(y), 0.0, 1.0), 8.0) * 0.35);
-	COLOR = col * (0.94 + 0.10 * LIGHT0_ENERGY * clamp(sun_dot + 0.2, 0.0, 1.0));
+	vec3 d = normalize(EYEDIR);
+	float theta = atan(d.x, -d.z) + yaw;
+	float phi = asin(clamp(d.y, -1.0, 1.0));
+	vec2 uv = vec2(0.5 + theta / (2.0 * PI), 0.5 - phi / PI);
+	COLOR = texture(panorama, uv).rgb * tint * energy;
 }
 """
 

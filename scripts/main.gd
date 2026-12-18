@@ -452,25 +452,24 @@ func _add_key(action: String, keycode: int) -> void:
 
 
 func _setup_environment() -> void:
-	# Shader sky with layered clouds replaces the flat two-colour procedural
-	# gradient. The same sky feeds ambient light and reflections, so the
-	# metallic rifle/scope surfaces pick up sky tint instead of going black.
+	# True skybox: Poly Haven CC0 HDR panorama (Citrus Orchard Pure Sky, 4k)
+	# wrapped on a sky dome and yaw-rotated so its photographed sun sits at
+	# the DirectionalLight's azimuth (-44 deg -> yaw 3.0369 rad). Replaces the
+	# old procedural noise-cloud shader, which read as overlapping PNG skies.
+	# The same sky still feeds ambient light and reflections, so metal rifle
+	# and scope surfaces pick up the sky tint instead of going black.
 	var env := Environment.new()
 	_env = env
 	env.background_mode = Environment.BG_SKY
 	var sky := Sky.new()
+	sky.radiance_size = Sky.RADIANCE_SIZE_256
 	var sky_sh := Shader.new()
 	sky_sh.code = Shaders.SKY_SHADER
 	var sky_mat := ShaderMaterial.new()
 	sky_mat.shader = sky_sh
-	sky_mat.set_shader_parameter("top_color", Color(0.095, 0.26, 0.56))
-	sky_mat.set_shader_parameter("horizon_color", Color(0.80, 0.83, 0.84))
-	sky_mat.set_shader_parameter("ground_color", Color(0.22, 0.24, 0.20))
-	sky_mat.set_shader_parameter("sun_color", Color(1.0, 0.86, 0.66))
-	sky_mat.set_shader_parameter("cloud_lit", Color(1.0, 0.96, 0.90))
-	sky_mat.set_shader_parameter("cloud_shade", Color(0.40, 0.46, 0.60))
-	sky_mat.set_shader_parameter("cloud_cover", 0.52)
-	sky_mat.set_shader_parameter("cloud_scale", 3.2)
+	sky_mat.set_shader_parameter("panorama", load("res://assets/sky/citrus_orchard_4k.hdr"))
+	sky_mat.set_shader_parameter("yaw", 3.0369)
+	sky_mat.set_shader_parameter("energy", 1.0)
 	sky.sky_material = sky_mat
 	env.sky = sky
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
