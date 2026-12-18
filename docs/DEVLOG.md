@@ -827,3 +827,63 @@ Selftest: the two analytic-shape assertions (spur reaches the floor by z = -155;
 valley walls) moved to `_mission_h()` — the sampled height at z = -155 is 0.045 m, the triangle
 edge, not a regression. Floor and sightline checks stay on `_mission_height()`. `SELFTEST PASS
 (fails=0)`, smoke clean, web screenshot of the rear trail shows every tuft rooted.
+
+## Valley ambience and surface footsteps (2026-12-18)
+- Three Freesound CC0 recordings underpin issue #6, all mono 44.1 kHz 16-bit WAV
+  in `assets/audio/` built by `scratch/agent_issue6/build_ambient_sfx.py`:
+  `amb_valley.wav` from *Springtime birdsong with soft wind ambiance*
+  (<https://freesound.org/people/rubindaniel/sounds/847380/>, Freesound 847380,
+  rubindaniel); `step_dirt_1..3.wav` cut from *Hiking Boot Footsteps on Grass*
+  (<https://freesound.org/people/Fission9/sounds/521587/>, Freesound 521587,
+  Fission9); `step_rock_1..3.wav` cut from *Hiking Boot Footsteps on Gravel*
+  (<https://freesound.org/people/Fission9/sounds/521588/>, Freesound 521588,
+  Fission9). Licences verified on the sound pages (CC0 1.0 Universal) and the
+  three rows added to the README Credits table.
+- Ambient bed: 90 s loop taken from 30.0-122.0 s of the 265 s recording. Since
+  the source is a field recording, the seam is an equal-power 2 s crossfade of
+  the 2 s that follows the loop end over the first 2 s (so the last sample is
+  the recording's sample before the first, no click; seam step 0.063 vs 0.038
+  median sample step) rather than the one-shot fades — a fade would dip the
+  loop point. Peak-normalised to 0.85, RMS 0.113, no bird or wind spike above
+  the bed (crest 17.7 dB). Played at -23 dB: in-game RMS 0.008 (-41.9 dBFS),
+  ~17 dB under `sniper_shot.wav` at -1 dB (0.055, -25.2 dBFS), so it sits well
+  below the reports. `_setup_audio()` wires the loop at runtime with
+  `AudioStreamWAV.loop_mode = LOOP_FORWARD`, `loop_begin = 0`,
+  `loop_end = int(round(get_length() * mix_rate))` (3,969,000 frames; the
+  import stays QOA `compress/mode=2` like the other clips) and calls `play()`
+  once. The main-menu pause pauses the tree, so the bed starts when play does.
+- Footsteps: onsets in the two Fission9 clips were measured from their 5 ms RMS
+  envelopes; three single steps per surface were cut with a 10 ms lead and
+  ~180 ms of tail (dirt 0.095-0.395, 0.795-1.095, 3.055-3.355 s; rock
+  0.090-0.450, 0.850-1.250, 1.560-1.960 s), peak 0.85, 4 ms fade in and
+  40 ms (dirt) / 50 ms (rock) fade out per the project recipe. `_physics_process()`
+  after `move_and_slide()` accumulates ground distance while on the floor
+  (strides: 1.8 m walk at 3.4 m/s, 2.15 m jog above 3.9 m/s) and calls
+  `_play_step(_foot_surface(), sprinting)`, with a 1.2 m head start while idle
+  so the first step lands ~0.2 s after setting off. `_foot_surface()` casts a
+  downward ray (mask 1, player excluded) from the capsule and reads the
+  collider's `surface` meta — `rock`/`steel` use the gravel bank at -15 dB,
+  anything else (`dirt` terrain, `wood`, no hit) the grass/dirt bank at -18 dB;
+  jog adds +1 dB and +4 % pitch. Variants are round-robin with a 1..n-1 skip
+  and ±6 % pitch jitter so steps do not repeat back to back.
+- Measured levels (clip RMS at peak 0.85, then in-game at the player trim):
+
+  | Clip | Source | Dur | Peak | RMS | Player dB | In-game RMS |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `amb_valley.wav` | 847380 rubindaniel | 90.00 s | 0.85 | 0.113 | -23.0 | 0.0080 (-41.9 dBFS) |
+  | `step_dirt_1.wav` | 521587 Fission9 | 0.30 s | 0.85 | 0.102 | -18.0 | 0.0129 (-37.8 dBFS) |
+  | `step_dirt_2.wav` | 521587 Fission9 | 0.30 s | 0.85 | 0.098 | -18.0 | 0.0123 (-38.2 dBFS) |
+  | `step_dirt_3.wav` | 521587 Fission9 | 0.30 s | 0.85 | 0.098 | -18.0 | 0.0124 (-38.2 dBFS) |
+  | `step_rock_1.wav` | 521588 Fission9 | 0.36 s | 0.85 | 0.085 | -15.0 | 0.0152 (-36.4 dBFS) |
+  | `step_rock_2.wav` | 521588 Fission9 | 0.40 s | 0.85 | 0.052 | -15.0 | 0.0092 (-40.7 dBFS) |
+  | `step_rock_3.wav` | 521588 Fission9 | 0.40 s | 0.85 | 0.078 | -15.0 | 0.0138 (-37.2 dBFS) |
+  | `sniper_shot.wav` (ref) | in-repo synth | 1.42 s | 0.90 | 0.062 | -1.0 | 0.0550 (-25.2 dBFS) |
+
+- No selftest assertions added (audio-only change, per the project's test-bloat
+  rule). Smoke exit 0 with no ERROR/SCRIPT lines; `SELFTEST PASS (fails=0)`.
+  A throwaway headless probe (deleted before commit) held W for 4 s and saw 8
+  footstep triggers (3.4 m/s / 1.8 m stride), `_foot_surface() == "dirt"` on the
+  range ground, `step_rock` -16 dB / pitch 1.06 when forced with sprint, and the
+  ambient player `playing == true` with `loop_mode = 1`, `loop_end = 3969000`
+  once the tree was unpaused. Levels are set by RMS, not by ear: this box has
+  no audio device, so the actual speaker mix and the loop seam were not heard.
