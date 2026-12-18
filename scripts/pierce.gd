@@ -63,6 +63,35 @@ static func _crack(q: Vector2, c: Vector2, ang: float, start: float, length: flo
 	return q.distance_to(a + ab * t) - w0 * (1.0 - t)
 
 
+## Per-hole constants that sdf() needs for every grid point: the outer
+## radius of outline + cracks (for culling) and each crack's start radius.
+## Both are pure functions of the hole, so they are computed once and stored
+## on it instead of being recomputed (9+ sin-heavy hole_r calls) per point.
+static func _prep(h: Dictionary) -> void:
+	if h.has("_ext") and is_equal_approx(float(h["_ext_r"]), float(h["r"])):
+		return
+	var hr: float = float(h["r"])
+	var amp: Array = h["a"]
+	var kmax: float = 1.0 + absf(float(h.get("e", 0.0)))
+	for a in amp:
+		kmax += absf(float(a))
+	var ext: float = hr * kmax
+	var ckr: Array = []
+	for cr in h.get("ck", []):
+		var rcr: float = hole_r(h, float(cr[0]))
+		ckr.append(rcr)
+		ext = maxf(ext, rcr * float(cr[1]) + hr * float(cr[2]) + hr * float(cr[3]))
+	h["_ext"] = ext
+	h["_ext_r"] = hr
+	h["_ckr"] = ckr
+
+
+## Margin beyond a hole's outer radius inside which the exact distance is
+## still evaluated. Two grid cells, so any cell edge that crosses the hole
+## edge always interpolates between exact values (identical geometry).
+const CULL_MARGIN := 0.03
+
+
 static func sdf(holes: Array, p: Vector2, back: bool, spall: float) -> float:
 	# Signed distance to the nearest hole edge (outline plus radial cracks),
 	# negative inside the removed region. Back faces ignore blind craters and
@@ -72,18 +101,31 @@ static func sdf(holes: Array, p: Vector2, back: bool, spall: float) -> float:
 	for h in holes:
 		if back and bool(h["blind"]):
 			continue
+		_prep(h)
 		var c: Vector2 = h["c"]
 		var sc: float = spall if back else 1.0
 		var q: Vector2 = p if not back else c + (p - c) / sc
 		var dx: float = q.x - c.x
 		var dy: float = q.y - c.y
+		var dist: float = sqrt(dx * dx + dy * dy)
+		var ext: float = float(h["_ext"])
+		if dist > ext + CULL_MARGIN:
+			# Far outside this hole: a lower bound is enough (only the sign
+			# matters here), and it skips the trig entirely.
+			var lb: float = (dist - ext) * sc
+			if lb < best:
+				best = lb
+			continue
 		var rr: float = hole_r(h, atan2(dy, dx))
-		var d: float = sqrt(dx * dx + dy * dy) - rr
+		var d: float = dist - rr
 		var hr: float = float(h["r"])
-		for cr in h.get("ck", []):
+		var ckr: Array = h["_ckr"]
+		var cks: Array = h.get("ck", [])
+		for ci in cks.size():
+			var cr: Array = cks[ci]
 			# Start radius at the crack's own angle so its base stays welded to
 			# the rim wherever the harmonic outline sits.
-			var rcr: float = hole_r(h, float(cr[0]))
+			var rcr: float = float(ckr[ci])
 			var cd: float = _crack(q, c, float(cr[0]), rcr * float(cr[1]), hr * float(cr[2]), hr * float(cr[3]))
 			if cd < d:
 				d = cd
@@ -125,6 +167,17 @@ static func _quad(st: SurfaceTool, a: Vector3, b: Vector3, c: Vector3, d: Vector
 	_v(st, c, n)
 
 
+## Undamaged cell: the same two triangles _face_quad emits when no corner is
+## inside a hole, without the per-triangle cross product and winding test.
+static func _full_quad(st: SurfaceTool, p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, z: float, n: Vector3) -> void:
+	var v0 := Vector3(p0.x, p0.y, z)
+	var v1 := Vector3(p1.x, p1.y, z)
+	var v2 := Vector3(p2.x, p2.y, z)
+	var v3 := Vector3(p3.x, p3.y, z)
+	_tri_n(st, v0, v1, v2, n)
+	_tri_n(st, v0, v2, v3, n)
+
+
 static func _face_quad(st: SurfaceTool, p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, z: float, hint: Vector3, holes: Array, back: bool, spall: float) -> void:
 	# Emits the part of a cell quad that lies outside every hole, clipping the
 	# polygon at the analytic edge (linear crossing along each cell edge, so
@@ -162,7 +215,7 @@ static func _face_quad(st: SurfaceTool, p0: Vector2, p1: Vector2, p2: Vector2, p
 		_tri_n(st, v3[0], v3[k], v3[k + 1], hint)
 
 
-static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
+static func _build_plate(size: Vector3, holes: Array, spall: float, gf: PackedFloat32Array, gb: PackedFloat32Array) -> Array:
 	# Returns [skin_mesh, core_mesh]; either may be null.
 	var hx: float = size.x * 0.5
 	var hy: float = size.y * 0.5
@@ -175,24 +228,37 @@ static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var zp := Vector3(0.0, 0.0, 1.0)
 	var zm := Vector3(0.0, 0.0, -1.0)
+	# Faces come from the cached per-corner hole distances (see _sync_grid), so
+	# no distance is evaluated here; vertices go straight into packed arrays
+	# instead of through SurfaceTool. Same triangles, same order as before.
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
+	var gw: int = nx + 1
 	for j in ny:
+		var y0: float = -hy + float(j) * ch
+		var y1: float = y0 + ch
 		for i in nx:
 			var x0: float = -hx + float(i) * cw
 			var x1: float = x0 + cw
-			var y0: float = -hy + float(j) * ch
-			var y1: float = y0 + ch
 			var a := Vector2(x0, y0)
 			var b := Vector2(x1, y0)
 			var c := Vector2(x1, y1)
 			var d := Vector2(x0, y1)
-			_face_quad(st, a, b, c, d, hz, zp, holes, false, spall)
-			_face_quad(st, b, a, d, c, -hz, zm, holes, true, spall)
+			var ia: int = j * gw + i
+			var ib: int = ia + 1
+			var ic: int = ia + gw + 1
+			var id: int = ia + gw
+			_clip_quad(verts, norms, a, b, c, d, gf[ia], gf[ib], gf[ic], gf[id], hz, zp)
+			_clip_quad(verts, norms, b, a, d, c, gb[ib], gb[ia], gb[id], gb[ic], -hz, zm)
 	# Outer sides.
 	_quad(st, Vector3(-hx, -hy, -hz), Vector3(-hx, hy, -hz), Vector3(-hx, hy, hz), Vector3(-hx, -hy, hz))
 	_quad(st, Vector3(hx, -hy, hz), Vector3(hx, hy, hz), Vector3(hx, hy, -hz), Vector3(hx, -hy, -hz))
 	_quad(st, Vector3(-hx, -hy, hz), Vector3(hx, -hy, hz), Vector3(hx, -hy, -hz), Vector3(-hx, -hy, -hz))
 	_quad(st, Vector3(-hx, hy, -hz), Vector3(hx, hy, -hz), Vector3(hx, hy, hz), Vector3(-hx, hy, hz))
-	var skin: ArrayMesh = st.commit()
+	var side: Array = st.commit_to_arrays()
+	verts.append_array(side[Mesh.ARRAY_VERTEX])
+	norms.append_array(side[Mesh.ARRAY_NORMAL])
+	var skin: ArrayMesh = _arrays_mesh(verts, norms)
 	# Core: tube wall along each hole outline from the front face through the
 	# thickness, flaring to r*spall at the exit, plus the floor of blind craters.
 	var ct := SurfaceTool.new()
@@ -263,10 +329,11 @@ static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
 	return [skin, core]
 
 
-static func _build_disc(radius: float, thick: float, holes: Array) -> ArrayMesh:
-	# Flat ring layer disc facing +Z, cells clipped at the analytic hole edge.
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+static func _build_disc(radius: float, thick: float, holes: Array, g: PackedFloat32Array) -> ArrayMesh:
+	# Flat ring layer disc facing +Z, cells clipped at the analytic hole edge
+	# using the cached corner distances (index k * DISC_SEGS + s).
+	var verts := PackedVector3Array()
+	var norms := PackedVector3Array()
 	var zp := Vector3(0.0, 0.0, 1.0)
 	var rings: int = maxi(1, int(ceil(radius / DISC_RSTEP)))
 	var hz: float = thick * 0.5
@@ -280,12 +347,156 @@ static func _build_disc(radius: float, thick: float, holes: Array) -> ArrayMesh:
 			var p1 := Vector2(cos(a0) * r1, sin(a0) * r1)
 			var p2 := Vector2(cos(a1) * r1, sin(a1) * r1)
 			var p3 := Vector2(cos(a1) * r0, sin(a1) * r0)
-			if holes.is_empty():
-				_tri_n(st, Vector3(p0.x, p0.y, hz), Vector3(p1.x, p1.y, hz), Vector3(p2.x, p2.y, hz), zp)
-				_tri_n(st, Vector3(p0.x, p0.y, hz), Vector3(p2.x, p2.y, hz), Vector3(p3.x, p3.y, hz), zp)
-			else:
-				_face_quad(st, p0, p1, p2, p3, hz, zp, holes, false, 1.0)
-	return st.commit()
+			var s1: int = (s + 1) % DISC_SEGS
+			_clip_quad(verts, norms, p0, p1, p2, p3, g[k * DISC_SEGS + s], g[(k + 1) * DISC_SEGS + s], g[(k + 1) * DISC_SEGS + s1], g[k * DISC_SEGS + s1], hz, zp)
+	return _arrays_mesh(verts, norms)
+
+
+## Corner-distance cache. Each pierceable part keeps the signed hole distance
+## at every grid corner (front and back face for plates). A new hole only
+## updates the corners inside its own bounding box, so a hit costs the same
+## whether the target already has 0 or 20 holes. The values equal what sdf()
+## returns at those corners, which is all the clipping ever reads.
+static func _sync_grid(part: MeshInstance3D, holes: Array) -> void:
+	var kind: String = str(part.get_meta("pk", "plate"))
+	var spall: float = float(part.get_meta("spall", 1.0))
+	var key: String
+	var ncorner: int
+	var nx := 0
+	var ny := 0
+	var cw := 0.0
+	var ch := 0.0
+	var hx := 0.0
+	var hy := 0.0
+	var rings := 0
+	var radius := 0.0
+	if kind == "disc":
+		radius = float(part.get_meta("radius", 0.1))
+		rings = maxi(1, int(ceil(radius / DISC_RSTEP)))
+		key = "disc %f" % radius
+		ncorner = (rings + 1) * DISC_SEGS
+	else:
+		var size: Vector3 = part.get_meta("size", Vector3(0.5, 0.5, 0.05))
+		hx = size.x * 0.5
+		hy = size.y * 0.5
+		nx = maxi(1, int(ceil(size.x / CELL)))
+		ny = maxi(1, int(ceil(size.y / CELL)))
+		cw = size.x / float(nx)
+		ch = size.y / float(ny)
+		key = "plate %s %f" % [str(size), spall]
+		ncorner = (nx + 1) * (ny + 1)
+	var done: int = int(part.get_meta("_gn", 0))
+	if str(part.get_meta("_gkey", "")) != key or done > holes.size() or not part.has_meta("_gf"):
+		var gf0 := PackedFloat32Array()
+		gf0.resize(ncorner)
+		gf0.fill(1e9)
+		part.set_meta("_gf", gf0)
+		if kind != "disc":
+			var gb0 := PackedFloat32Array()
+			gb0.resize(ncorner)
+			gb0.fill(1e9)
+			part.set_meta("_gb", gb0)
+		part.set_meta("_gkey", key)
+		done = 0
+	var gf: PackedFloat32Array = part.get_meta("_gf")
+	var gb: PackedFloat32Array = part.get_meta("_gb", PackedFloat32Array())
+	for hi in range(done, holes.size()):
+		var h: Dictionary = holes[hi]
+		_prep(h)
+		var one: Array = [h]
+		var c: Vector2 = h["c"]
+		if kind == "disc":
+			var half: float = float(h["_ext"]) + CULL_MARGIN
+			for k in rings + 1:
+				var rk: float = radius * float(k) / float(rings)
+				for s in DISC_SEGS:
+					var ang: float = TAU * float(s) / float(DISC_SEGS)
+					var p := Vector2(cos(ang) * rk, sin(ang) * rk)
+					if absf(p.x - c.x) > half or absf(p.y - c.y) > half:
+						continue
+					var idx: int = k * DISC_SEGS + s
+					gf[idx] = minf(gf[idx], sdf(one, p, false, 1.0))
+			continue
+		_grid_apply(gf, one, c, float(h["_ext"]) + CULL_MARGIN, nx, ny, cw, ch, hx, hy, false, spall)
+		if not bool(h["blind"]):
+			_grid_apply(gb, one, c, (float(h["_ext"]) + CULL_MARGIN) * spall, nx, ny, cw, ch, hx, hy, true, spall)
+	part.set_meta("_gf", gf)
+	if kind != "disc":
+		part.set_meta("_gb", gb)
+	part.set_meta("_gn", holes.size())
+
+
+static func _grid_apply(g: PackedFloat32Array, one: Array, c: Vector2, half: float, nx: int, ny: int, cw: float, ch: float, hx: float, hy: float, back: bool, spall: float) -> void:
+	var i0: int = clampi(int(floor((c.x - half + hx) / cw)), 0, nx)
+	var i1: int = clampi(int(ceil((c.x + half + hx) / cw)), 0, nx)
+	var j0: int = clampi(int(floor((c.y - half + hy) / ch)), 0, ny)
+	var j1: int = clampi(int(ceil((c.y + half + hy) / ch)), 0, ny)
+	var gw: int = nx + 1
+	for j in range(j0, j1 + 1):
+		var y: float = -hy + float(j) * ch
+		for i in range(i0, i1 + 1):
+			var idx: int = j * gw + i
+			g[idx] = minf(g[idx], sdf(one, Vector2(-hx + float(i) * cw, y), back, spall))
+
+
+static func _arrays_mesh(verts: PackedVector3Array, norms: PackedVector3Array) -> ArrayMesh:
+	var m := ArrayMesh.new()
+	if verts.is_empty():
+		return m
+	var arr: Array = []
+	arr.resize(Mesh.ARRAY_MAX)
+	arr[Mesh.ARRAY_VERTEX] = verts
+	arr[Mesh.ARRAY_NORMAL] = norms
+	m.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+	return m
+
+
+## Packed-array twin of _tri_n: same degenerate skip, winding fix and order.
+static func _tri_arr(verts: PackedVector3Array, norms: PackedVector3Array, a: Vector3, b: Vector3, c: Vector3, hint: Vector3) -> void:
+	var n: Vector3 = (b - a).cross(c - a)
+	if n.length_squared() < 1e-16:
+		return
+	if n.dot(hint) < 0.0:
+		var tmp := b
+		b = c
+		c = tmp
+		n = -n
+	n = n.normalized()
+	verts.append(a)
+	verts.append(c)
+	verts.append(b)
+	norms.append(n)
+	norms.append(n)
+	norms.append(n)
+
+
+## _face_quad using precomputed corner distances instead of calling sdf().
+static func _clip_quad(verts: PackedVector3Array, norms: PackedVector3Array, p0: Vector2, p1: Vector2, p2: Vector2, p3: Vector2, v0: float, v1: float, v2: float, v3: float, z: float, hint: Vector3) -> void:
+	if v0 >= 0.0 and v1 >= 0.0 and v2 >= 0.0 and v3 >= 0.0:
+		_tri_arr(verts, norms, Vector3(p0.x, p0.y, z), Vector3(p1.x, p1.y, z), Vector3(p2.x, p2.y, z), hint)
+		_tri_arr(verts, norms, Vector3(p0.x, p0.y, z), Vector3(p2.x, p2.y, z), Vector3(p3.x, p3.y, z), hint)
+		return
+	if v0 < 0.0 and v1 < 0.0 and v2 < 0.0 and v3 < 0.0:
+		return
+	var pts: Array = [p0, p1, p2, p3]
+	var val: Array = [v0, v1, v2, v3]
+	var out: Array = []
+	for i in 4:
+		var a: Vector2 = pts[i]
+		var b: Vector2 = pts[(i + 1) % 4]
+		var va: float = val[i]
+		var vb: float = val[(i + 1) % 4]
+		if va >= 0.0:
+			out.append(a)
+		if (va >= 0.0) != (vb >= 0.0):
+			out.append(a.lerp(b, clampf(va / (va - vb), 0.0, 1.0)))
+	if out.size() < 3:
+		return
+	var q0: Vector2 = out[0]
+	for k in range(1, out.size() - 1):
+		var qa: Vector2 = out[k]
+		var qb: Vector2 = out[k + 1]
+		_tri_arr(verts, norms, Vector3(q0.x, q0.y, z), Vector3(qa.x, qa.y, z), Vector3(qb.x, qb.y, z), hint)
 
 
 static func rebuild(part: MeshInstance3D) -> void:
@@ -295,10 +506,11 @@ static func rebuild(part: MeshInstance3D) -> void:
 	var old_core: Node = part.get_node_or_null("Core")
 	if old_core != null:
 		old_core.queue_free()
+	_sync_grid(part, holes)
 	if kind == "disc":
-		part.mesh = _build_disc(float(part.get_meta("radius", 0.1)), float(part.get_meta("thick", 0.008)), holes)
+		part.mesh = _build_disc(float(part.get_meta("radius", 0.1)), float(part.get_meta("thick", 0.008)), holes, part.get_meta("_gf"))
 		return
-	var built: Array = _build_plate(part.get_meta("size", Vector3(0.5, 0.5, 0.05)), holes, spall)
+	var built: Array = _build_plate(part.get_meta("size", Vector3(0.5, 0.5, 0.05)), holes, spall, part.get_meta("_gf"), part.get_meta("_gb"))
 	part.mesh = built[0]
 	if built[1] != null:
 		var cm := MeshInstance3D.new()
@@ -309,18 +521,14 @@ static func rebuild(part: MeshInstance3D) -> void:
 		part.add_child(cm)
 
 
-static func add_hit(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: float, spall: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2, jag: float = 1.0) -> int:
-	# Cuts one hole (shared jagged outline, stretched along dir_ang, with
-	# optional radial cracks and layered wall rows) through every pierceable
-	# part that overlaps it. Returns the number of parts cut.
-	var base: Dictionary = make_hole(Vector2(hit.x, hit.y), r, blind, depth, dir_ang, crack_n, rows, jag)
-	var count := 0
+## Parts of `pivot` that a hole at `hit` overlaps, each paired with its own
+## copy of the hole (scaled by the part's hmul, centred in its local frame).
+static func _targets(pivot: Node3D, hit: Vector3, r: float, base: Dictionary) -> Array:
+	var out: Array = []
 	for n in pivot.get_children():
-		if not n.has_meta("pk"):
+		if not n.has_meta("pk") or not (n is MeshInstance3D):
 			continue
 		var part: MeshInstance3D = n
-		if not (part is MeshInstance3D):
-			continue
 		var pp: Vector3 = part.position
 		var kind: String = str(part.get_meta("pk"))
 		var hx: float
@@ -336,19 +544,59 @@ static func add_hit(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: f
 		var dy: float = hit.y - pp.y
 		if absf(dx) > hx + r * 1.7 or absf(dy) > hy + r * 1.7:
 			continue
-		# Discs only receive the hole if the hole actually overlaps their radius.
 		if kind == "disc" and dx * dx + dy * dy > pow(hx + r * 1.4, 2.0):
 			continue
-		var hmul: float = float(part.get_meta("hmul", 1.0))
-		if hmul != 1.0:
-			r *= hmul
 		var h: Dictionary = base.duplicate(true)
-		h["r"] = r
+		h["r"] = r * float(part.get_meta("hmul", 1.0))
 		h["c"] = Vector2(dx, dy)
-		r /= hmul
-		var holes: Array = part.get_meta("holes", [])
-		holes.append(h)
-		part.set_meta("holes", holes)
-		rebuild(part)
-		count += 1
-	return count
+		out.append([part, h])
+	return out
+
+
+static func add_hit(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: float, spall: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2, jag: float = 1.0) -> int:
+	# Cuts one hole (shared jagged outline, stretched along dir_ang, with
+	# optional radial cracks and layered wall rows) through every pierceable
+	# part that overlaps it, all in this frame. Returns the number of parts
+	# cut. Gameplay uses add_hit_spread(); this stays for the self-test.
+	var base: Dictionary = make_hole(Vector2(hit.x, hit.y), r, blind, depth, dir_ang, crack_n, rows, jag)
+	var jobs: Array = _targets(pivot, hit, r, base)
+	for job in jobs:
+		_cut(job[0], job[1])
+	return jobs.size()
+
+
+## Same cut as add_hit(), but each part is rebuilt on its own frame, front-
+## most first (ring discs, then the skin, then the backing plate), so the
+## impact frame is never held up by the whole target re-meshing at once.
+## Returns the number of parts that will be cut. Safe to call without await.
+static func add_hit_spread(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: float, spall: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2, jag: float = 1.0) -> int:
+	var base: Dictionary = make_hole(Vector2(hit.x, hit.y), r, blind, depth, dir_ang, crack_n, rows, jag)
+	var jobs: Array = _targets(pivot, hit, r, base)
+	jobs.sort_custom(func(a, b): return (a[0] as Node3D).position.z > (b[0] as Node3D).position.z)
+	if jobs.is_empty():
+		return 0
+	if not pivot.is_inside_tree():
+		# No frames to spread over (e.g. a target built off-tree): cut now.
+		for job in jobs:
+			_cut(job[0], job[1])
+		return jobs.size()
+	_run_jobs(pivot.get_tree(), jobs)
+	return jobs.size()
+
+
+static func _run_jobs(tree: SceneTree, jobs: Array) -> void:
+	for k in jobs.size():
+		if k > 0:
+			if tree == null:
+				return
+			await tree.process_frame
+		var part = jobs[k][0]
+		if is_instance_valid(part):
+			_cut(part, jobs[k][1])
+
+
+static func _cut(part: MeshInstance3D, h: Dictionary) -> void:
+	var holes: Array = part.get_meta("holes", [])
+	holes.append(h)
+	part.set_meta("holes", holes)
+	rebuild(part)

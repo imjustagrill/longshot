@@ -3926,7 +3926,9 @@ func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_d
 	# Wood splinters into deep lobes; steel tears almost round, concrete chips
 	# in between.
 	var jag: float = 1.45 if surface == "wood" else (0.6 if surface == "steel" else 0.9)
-	var cut: int = Pierce.add_hit(piv, lp, r, blind, depth, spall, dir_ang, cracks, rows, jag)
+	# Spread over frames (one part per frame, front-most first): rebuilding the
+	# whole target inside the impact frame froze the game on every hit.
+	var cut: int = Pierce.add_hit_spread(piv, lp, r, blind, depth, spall, dir_ang, cracks, rows, jag)
 	# Loose splinters still hinged on the rim: the hole itself is geometry, but
 	# torn strips hanging off the edge sell the break at close range.
 	if cut > 0 and surface == "wood":
