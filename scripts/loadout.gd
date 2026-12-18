@@ -77,6 +77,24 @@ static func scope(idx: int) -> Dictionary:
 # read as ~8x on screen. 36 deg apparent is a typical 8-16x riflescope.
 const SCOPE_APPARENT_FOV := 36.0
 
+# Sidearms: drawn on F instead of scoped like the rifle, short-range only.
+# The 1911 is an 8-round .45 that cycles fast; the .357 revolver is slower to
+# fire and reload but strikes with power 2 (a body hit drops a hostile), the
+# same rule HOLLOW POINT uses. Spare rounds are a fixed pool per weapon, kept
+# apart from the mission rifle budget.
+const SIDEARMS := [
+	{"id": "1911", "name": "1911 .45", "muzzle": 253.0, "drag_k": 0.0042,
+	 "mag": 8, "bolt": 0.15, "reload": 1.5, "power": 1, "mass_g": 14.9, "spare": 24,
+	 "note": "8-round .45 semi-auto: fast to draw and fire, drops off past 50 m"},
+	{"id": "revolver", "name": "REVOLVER .357", "muzzle": 400.0, "drag_k": 0.0034,
+	 "mag": 6, "bolt": 0.42, "reload": 2.4, "power": 2, "mass_g": 11.2, "spare": 18,
+	 "note": "6-round .357: slow hammer, one chamber per shot, body hits drop"},
+]
+const SIDE_AMMO := {"id": "ball", "name": "BALL", "vel": 1.0, "drag": 1.0, "power": 1, "speed": 0.0, "life": 12.0, "dry": false, "frag": 1.0}
+
+static func sidearm(idx: int) -> Dictionary:
+	return SIDEARMS[posmod(idx, SIDEARMS.size())]
+
 
 static func scope_fov(mag: float) -> float:
 	return rad_to_deg(2.0 * atan(tan(deg_to_rad(SCOPE_APPARENT_FOV * 0.5)) / mag))

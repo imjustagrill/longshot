@@ -28,7 +28,7 @@ signal restart_pressed
 signal main_menu_pressed
 signal setting_changed(key: String, value)
 
-var values := {"wind": 2, "bullet_cam": true, "hit_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false, "scope": 1}
+var values := {"wind": 2, "bullet_cam": true, "hit_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false, "scope": 1, "sidearm": 0}
 var _screen := "main"
 var _return_to := "main"
 var _root: Control
@@ -58,6 +58,8 @@ var _lo_ammo_btns: Array = []
 var _lo_supp_btn: Button
 var _lo_scope_btns: Array = []
 var _lo_scope_desc: Label
+var _lo_side_btns: Array = []
+var _lo_side_desc: Label
 var _lo_name: Label
 var _lo_note: Label
 var _lo_ammo_desc: Label
@@ -101,6 +103,7 @@ func _load() -> void:
 	values["ammo"] = posmod(int(cfg.get_value("game", "ammo", 0)), LoadoutScript.AMMOS.size())
 	values["supp"] = bool(cfg.get_value("game", "supp", false))
 	values["scope"] = posmod(int(cfg.get_value("game", "scope", 1)), LoadoutScript.SCOPES.size())
+	values["sidearm"] = posmod(int(cfg.get_value("game", "sidearm", 0)), LoadoutScript.SIDEARMS.size())
 
 
 func _save() -> void:
@@ -115,16 +118,18 @@ func _save() -> void:
 	cfg.set_value("game", "ammo", int(values["ammo"]))
 	cfg.set_value("game", "supp", bool(values["supp"]))
 	cfg.set_value("game", "scope", int(values["scope"]))
+	cfg.set_value("game", "sidearm", int(values["sidearm"]))
 	cfg.save(SETTINGS_PATH)
 
 
 ## Called by main.gd when 1-5 / C / X change the loadout in-game so the menu
 ## reflects it on the next pause and it survives a reload.
-func set_loadout(g: int, a: int, sup: bool, sc: int = 1) -> void:
+func set_loadout(g: int, a: int, sup: bool, sc: int = 1, sd: int = 0) -> void:
 	values["gun"] = g
 	values["ammo"] = a
 	values["supp"] = sup
 	values["scope"] = posmod(sc, LoadoutScript.SCOPES.size())
+	values["sidearm"] = posmod(sd, LoadoutScript.SIDEARMS.size())
 	_save()
 	_refresh_loadout_labels()
 
@@ -464,6 +469,7 @@ func _build_controls(p: Control) -> void:
 		["Left mouse / Space", "Fire (bolt cycles itself)"],
 		["Q / E", "Step the scope 8x / 12x / 16x"],
 		["Mouse wheel", "Zero elevation 100–2400 m in 100 m steps"],
+		["F", "Draw / holster the sidearm"],
 		["R", "Full reload (2 s)"],
 		["1 – 5", "Pick rifle"],
 		["C / X", "Cycle ammo / suppressor"],
@@ -589,13 +595,15 @@ func _toggle_supp() -> void:
 func _refresh_loadout_labels() -> void:
 	var g: Dictionary = LoadoutScript.gun(int(values["gun"]))
 	var a: Dictionary = LoadoutScript.ammo(int(values["ammo"]))
+	var sd: Dictionary = LoadoutScript.sidearm(int(values.get("sidearm", 0)))
 	var spd := LoadoutScript.speed(g, a)
 	var supp := bool(values["supp"])
 	if _main_lo_name != null:
 		_main_lo_name.text = str(g["name"])
-		_loadout_info.text = "%s ammo  ·  %s scope  ·  suppressor %s  ·  %d m/s  ·  %d rounds\n%s" % [
+		# Compact: the sidearm name pushed this line to wrap over the button.
+		_loadout_info.text = "%s  ·  %s  ·  %s  ·  %s  ·  %d m/s  ·  %d rounds\n%s" % [
 			str(a["name"]).capitalize(), str(LoadoutScript.scope(int(values["scope"]))["name"]),
-			"on" if supp else "off", int(round(spd)), int(g["mag"]), str(g["note"]),
+			str(sd["name"]), "suppressor" if supp else "no suppressor", int(round(spd)), int(g["mag"]), str(g["note"]),
 		]
 	if _lo_name == null:
 		return
@@ -611,6 +619,11 @@ func _refresh_loadout_labels() -> void:
 	for i in _lo_scope_btns.size():
 		_set_selected(_lo_scope_btns[i], i == zi)
 	_lo_scope_desc.text = str(LoadoutScript.scope(zi).get("note", ""))
+	var si := posmod(int(values.get("sidearm", 0)), LoadoutScript.SIDEARMS.size())
+	for i in _lo_side_btns.size():
+		_set_selected(_lo_side_btns[i], i == si)
+	if _lo_side_desc != null:
+		_lo_side_desc.text = str(LoadoutScript.SIDEARMS[si].get("note", ""))
 	_lo_name.text = str(g["name"])
 	_lo_note.text = str(g["note"])
 	_lo_ammo_desc.text = str(AMMO_DESC.get(str(a["id"]), ""))
@@ -668,6 +681,13 @@ func _pick_ammo(i: int) -> void:
 	setting_changed.emit("ammo", values["ammo"])
 
 
+func _pick_sidearm(i: int) -> void:
+	values["sidearm"] = posmod(i, LoadoutScript.SIDEARMS.size())
+	_save()
+	_refresh_loadout_labels()
+	setting_changed.emit("sidearm", values["sidearm"])
+
+
 func _pick_scope(i: int) -> void:
 	values["scope"] = posmod(i, LoadoutScript.SCOPES.size())
 	_save()
@@ -698,7 +718,7 @@ func _build_loadout(p: Control) -> void:
 	rule.size = Vector2(220, 2)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(rule)
-	_label(p, Vector2(300, 52), "Pick a rifle, ammunition, scope and suppressor  ·  1–5 / C / X / Q–E also work in the field", 14, Color(0.70, 0.76, 0.76))
+	_label(p, Vector2(300, 52), "Pick a rifle, ammunition, scope, suppressor and sidearm  ·  1–5 / C / X / Q–E / F also work in the field", 14, Color(0.70, 0.76, 0.76))
 
 	# Rifle list.
 	_label(p, Vector2(62, 112), "RIFLE", 15, Color(0.88, 0.80, 0.60))
@@ -711,6 +731,20 @@ func _build_loadout(p: Control) -> void:
 		b.pressed.connect(_pick_gun.bind(i))
 		p.add_child(b)
 		_lo_gun_btns.append(b)
+	# Sidearm picker under the rifle list: drawn in the field with F.
+	_label(p, Vector2(62, 510), "SIDEARM", 15, Color(0.88, 0.80, 0.60))
+	for i in LoadoutScript.SIDEARMS.size():
+		var sdir: Dictionary = LoadoutScript.SIDEARMS[i]
+		var sb2 := _button("%s  ·  %d" % [str(sdir["name"]), int(sdir["mag"])], false, 146.0, 40.0)
+		sb2.position = Vector2(60 + i * 152, 534)
+		sb2.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		sb2.add_theme_font_size_override("font_size", 13)
+		sb2.pressed.connect(_pick_sidearm.bind(i))
+		p.add_child(sb2)
+		_lo_side_btns.append(sb2)
+	_lo_side_desc = _label(p, Vector2(62, 582), "", 13, Color(0.70, 0.76, 0.76))
+	_lo_side_desc.size = Vector2(298, 46)
+	_lo_side_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	var done := _button("CONFIRM", true, 300.0, 50.0)
 	done.position = Vector2(60, 648)
 	done.pressed.connect(func(): _show_screen(_lo_return))

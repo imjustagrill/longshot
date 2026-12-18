@@ -152,6 +152,34 @@ func run() -> void:
 		print("SELFTEST FAIL: mission map visibility not restored")
 		fails += 1
 
+	# Sidearms: two entries, and the 1911 fires a round at its own muzzle
+	# speed without touching the rifle magazine or its timer.
+	var sa_rifle: int = host.ammo
+	var sa_bolt: float = host.bolt_timer
+	var sb_speed: float = host.side_speed
+	host.side_out = true
+	host.side_ammo = host.side_mag
+	host.side_timer = 0.0
+	host.side_reloading = false
+	host.fire()
+	var sb_v: float = 0.0
+	if host.active_bullet != null and is_instance_valid(host.active_bullet):
+		sb_v = host.active_bullet.velocity.length()
+	print("sidearm: %s, mag %d -> %d, rifle %d, round %.0f m/s (spec %.0f)" % [
+		str(host.side_def.get("name", "")), host.side_mag, host.side_ammo, host.ammo, sb_v, sb_speed,
+	])
+	if host.Loadout.SIDEARMS.size() != 2 or host.side_ammo != host.side_mag - 1 or host.ammo != sa_rifle or sb_v < 240.0 or host.bolt_timer > sa_bolt + 0.001:
+		print("SELFTEST FAIL: sidearm did not fire independently of the rifle")
+		fails += 1
+	host.side_out = false
+	host._side_reset()
+	for b in host.projectiles:
+		if is_instance_valid(b):
+			b.queue_free()
+	host.projectiles.clear()
+	host.active_bullet = null
+	host._mission_shot_pending = false
+
 	# Live shot from the perch: _mission_begin() bails under test_mode, so it is
 	# called with the flag briefly off. Wind is zeroed (test_mode freezes it) so
 	# the 380 m hostile's chest is the only variable; zero 400 is the nearest

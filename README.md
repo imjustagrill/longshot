@@ -82,6 +82,17 @@ track north-west of the compound with a closed boom, guard booth, container
 strongpoint, truck and jeep (2). There is no forced climb and no objectives
 rail - the HUD strip tracks the distance to the nearest site as you move.
 
+**Sidearms.** Every loadout carries a sidearm, drawn in the field with `F` and
+holstered again with `F`: a **1911 .45** (8-round magazine, fast 0.15 s cycle,
+253 m/s, 24 spare rounds) or a **REVOLVER .357** (6 rounds, slow 0.42 s hammer,
+400 m/s, 18 spare, power 2 so body hits drop a hostile). Both are flat-sighted
+short-range weapons: right mouse brings the iron sights up to the middle of the
+screen (a mild 50 degree view, not the rifle scope), the wheel does nothing,
+there is no bullet-follow camera, and every shot is a full unsuppressed report.
+The sidearm keeps its own magazine and spare pool; `R` reloads it, the HUD `GUN`
+/ `SCOPE` / `AMMO` lines switch to it, and the out-of-ammo end condition only
+fires when the rifle is dry *and* the sidearm is down to nothing.
+
 ## Controls
 
 | Input | Action |
@@ -97,6 +108,8 @@ rail - the HUD strip tracks the distance to the nearest site as you move.
 | Mouse wheel | Zero the scope: 100, 200, ..., 2400 m (rounds that cannot reach report OUT OF REACH) |
 | `R` | Reload (current magazine: 5 rounds, 10 on the JACKAL 6.5) |
 | `1` – `5` | Select rifle: Kestrel, Badger, Bruin, Jackal, Trapper |
+| `F` (Kestrel Valley / range) | Draw or holster the sidearm (1911 .45 or REVOLVER .357) |
+| Right mouse (hold, sidearm out) | Iron sights: pull the pistol to centre, FOV 50 |
 | `C` / `X` | Cycle ammunition (MATCH / SUBSONIC / HOLLOW POINT) / toggle the suppressor |
 | `B`, or the **BULLET FOLLOW** button | Toggle bullet-follow slow motion (click the button when the mouse is free; `B` works while captured) |
 | `Esc` / **PAUSE / MENU** | Pause menu (also releases the scope and the mouse) |
@@ -175,6 +188,11 @@ pick a rifle, `C` cycles ammunition, `X` toggles the suppressor. The **LOADOUT**
 (main menu or pause menu) does the same with a rotating 3D preview of the
 rifle, stat bars and ammo descriptions; the choice persists in
 `user://longshot.cfg`. The HUD shows it on the `GUN` info line.
+
+`Loadout.SIDEARMS` holds the two sidearms (id, muzzle speed, drag, magazine,
+cycle, reload, power, bullet mass, spare rounds, note) and `SIDE_AMMO` the
+single BALL load they fire; the picker sits under the rifle list in the LOADOUT
+screen and persists as `sidearm` in `user://longshot.cfg`.
 
 ## Targets and impact damage
 

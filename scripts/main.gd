@@ -63,6 +63,11 @@ const RELOAD_TIME := 2.0
 const BOLT_TRAVEL := 0.108
 const BOLT_BASE := Vector3(0.0, -0.085, 0.095)
 const VM_BASE := Vector3(0.20, -0.135, -0.55)
+# Sidearm viewmodel: hip pose bottom-right, iron sights pose centred, and the
+# mild zoom the sights give while RMB is held (no glass, so not the scope FOV).
+const SIDE_BASE := Vector3(0.155, -0.168, -0.400)
+const SIDE_AIM_BASE := Vector3(0.0, -0.052, -0.300)
+const SIDE_AIM_FOV := 50.0
 const MAG_BASE := Vector3(0.0, -0.168, 0.025)
 const MAG_SIZE := 5
 const ZERO_STEP := 100.0
@@ -131,6 +136,35 @@ var suppressor: Node3D
 var mat_supp: Material
 var bolt_timer := 0.0
 var reload_timer := 0.0
+# Sidearm state: a second small weapon on F with its own magazine, spare pool
+# and timers, so drawing it never disturbs a bolt cycle or the mission round
+# budget. shot_* snapshot the firing weapon for the delayed impact callbacks.
+var side_index := 0
+var side_def: Dictionary = {}
+var side_mag := 8
+var side_ammo := 8
+var side_reserve := 0
+var side_speed := 253.0
+var side_drag := 0.0042
+var side_power := 1
+var side_muzzle := Vector3(0.0, 0.030, -0.180)
+var side_timer := 0.0
+var side_reloading := false
+var side_reload_n := 0
+var side_out := false
+var side_aim := 0.0
+var side_anim_t := 0.0
+var side_kick_time := 0.16
+var shot_power := 1
+var shot_mass := 0.0097
+var shot_frag := 1.0
+var side_vm: Node3D
+var side_model_1911: Node3D
+var side_model_rev: Node3D
+var side_slide: Node3D
+var side_cyl: Node3D
+var side_flash: Node3D
+var side_flash_light: OmniLight3D
 var reload_pending := false
 var sway_t := 0.0
 var aiming := false
@@ -2888,6 +2922,237 @@ func _spawn_player() -> void:
 	for mi in viewmodel.get_children():
 		if mi != hand_r_root and mi != flash_root and mi != flash_light:
 			mi.set_meta("proc_only", true)
+	_build_sidearms()
+
+
+# ---------------------------------------------------------------------------
+# Sidearms: a 1911 and a .357 revolver, built procedurally on the camera like
+# the rifle viewmodel and drawn with F. Both are short-range weapons: flat
+# trajectory, no scope, no zero, no bullet-follow camera.
+# ---------------------------------------------------------------------------
+
+func _side_reset() -> void:
+	side_ammo = side_mag
+	side_reserve = int(side_def.get("spare", 0))
+	side_timer = 0.0
+	_side_reanim_reset()
+	side_reloading = false
+	side_reload_n = 0
+	side_out = false
+	side_aim = 0.0
+	if side_vm != null:
+		side_vm.visible = false
+	if side_flash != null:
+		side_flash.visible = false
+	if viewmodel != null:
+		viewmodel.visible = true
+
+
+func _side_reanim_reset() -> void:
+	side_anim_t = 0.0
+	if side_slide != null:
+		side_slide.position = Vector3.ZERO
+	if side_cyl != null:
+		side_cyl.rotation.z = 0.0
+
+
+func _toggle_sidearm() -> void:
+	if test_mode:
+		return
+	if bolt_timer > 0.0 or reload_timer > 0.0 or side_timer > 0.0:
+		return
+	side_out = not side_out
+	aiming = false
+	side_aim = 0.0
+	if side_out:
+		last_report = "SIDEARM  |  %s  |  %d / %d" % [str(side_def["name"]), side_ammo, side_mag]
+	else:
+		last_report = "RIFLE  |  %s  |  %d / %d" % [str(gun_def["name"]), ammo, gun_mag]
+	if side_flash != null:
+		side_flash.visible = false
+	if viewmodel != null:
+		viewmodel.visible = not side_out
+	if side_vm != null:
+		side_vm.visible = side_out
+	_update_hud()
+
+
+func _side_reload() -> void:
+	if side_timer > 0.0 or side_ammo >= side_mag:
+		return
+	var want: int = side_mag - side_ammo
+	if mission_active and not test_mode:
+		want = mini(want, side_reserve)
+	if want <= 0:
+		last_report = "SIDEARM EMPTY  |  NO SPARE ROUNDS"
+		_update_hud()
+		return
+	side_reload_n = want
+	side_reloading = true
+	side_timer = float(side_def["reload"])
+	last_report = "RELOADING  |  %s" % str(side_def["name"])
+	_update_hud()
+
+
+func _fire_sidearm() -> void:
+	if side_timer > 0.0 or side_reloading:
+		return
+	if side_ammo <= 0:
+		last_report = "SIDEARM EMPTY  |  press R to reload"
+		_update_hud()
+		return
+	side_ammo -= 1
+	side_timer = side_kick_time
+	side_anim_t = side_kick_time
+	shot_power = side_power
+	shot_mass = float(side_def.get("mass_g", 9.7)) * 0.001
+	shot_frag = float(Loadout.SIDE_AMMO["frag"])
+	_recoil_age = 0.0
+	_flash_t = 0.06
+	shots_fired += 1
+	if mission_active:
+		_mission_shot_pending = true
+		mission_shots += 1
+		# No suppressor path on a sidearm: every shot is a full loud report.
+		_mission_alert("shot_loud", player.position, null)
+	if not test_mode:
+		if sfx_shot != null:
+			# There is no pistol recording: a tightened, pitched-up report
+			# reads as a handgun crack instead of the rifle boom.
+			sfx_shot.pitch_scale = 1.55 + randf() * 0.08
+			sfx_shot.play()
+		if side_flash != null:
+			side_flash.rotation.z = randf_range(0.0, TAU)
+			side_flash.scale = Vector3.ONE * randf_range(0.78, 1.0)
+			side_flash.visible = true
+	var fwd := -cam.global_transform.basis.z
+	var origin := cam.global_position + fwd * 0.05
+	if not test_mode and side_vm != null:
+		var mz: Vector3 = side_vm.global_transform * side_muzzle
+		Fx.muzzle_smoke(self, mz, fwd, cam.global_transform.basis.y, cam.global_transform.basis.x)
+	var b := BulletScript.new()
+	add_child(b)
+	b.setup(origin, fwd, side_speed, wind, -1.0 if test_mode else _wind_time, side_drag)
+	b.max_life = float(Loadout.SIDE_AMMO["life"])
+	b.struck.connect(_on_bullet_struck.bind(b))
+	b.expired.connect(_on_bullet_expired.bind(b))
+	b.near_miss.connect(_on_bullet_near_miss)
+	_shot_close_call = false
+	_shot_close_set.clear()
+	if mission_active:
+		for en in mission_enemies:
+			if is_instance_valid(en) and not en.down:
+				b.watchers.append({"enemy": en, "r": NEAR_PASS_R, "hit": false})
+	projectiles.append(b)
+	active_bullet = b
+	last_report = "SIDEARM  |  %s  |  %d left" % [str(side_def["name"]), side_ammo]
+	_update_hud()
+
+
+func _side_hand(parent: Node, glove: Material, sleeve: Material, gy: float) -> void:
+	# Right hand wrapped round the grip: palm behind, fingers across the front
+	# strap, thumb along the frame, sleeve running back to the lower right.
+	_ball(parent, 0.044, Vector3(0.012, gy - 0.040, 0.052), glove, Vector3(0.82, 1.25, 0.98))
+	for i in 4:
+		_ball(parent, 0.0125, Vector3(-0.004, gy - 0.005 - float(i) * 0.019, -0.002), glove, Vector3(1.0, 1.0, 1.45))
+	_ball(parent, 0.013, Vector3(0.020, gy - 0.004, 0.020), glove, Vector3(0.8, 0.9, 1.8))
+	_ball(parent, 0.011, Vector3(-0.023, gy + 0.024, 0.022), glove, Vector3(0.85, 0.9, 2.0))
+	_limb(parent, Vector3(0.020, gy - 0.060, 0.085), Vector3(0.075, gy - 0.155, 0.240), 0.038, 0.050, sleeve)
+
+
+func _build_sidearms() -> void:
+	if cam == null or side_vm != null:
+		return
+	# Darker steel than the rifle: at 0.4 m the bright sky env turned the
+	# first pass into a pale grey slab (20:10 screenshot).
+	var steel := _mat(Color(0.050, 0.053, 0.058), 0.48, 0.45)
+	var dark := _mat(Color(0.026, 0.028, 0.031), 0.55, 0.35)
+	var wood := _mat(Color(0.145, 0.092, 0.055), 0.80, 0.0)
+	var glove := _mat(Color(0.078, 0.064, 0.050), 0.88, 0.0)
+	var sleeve := _mat(Color(0.105, 0.118, 0.098), 0.92, 0.0)
+	var flash_mat := StandardMaterial3D.new()
+	flash_mat.albedo_color = Color(1.0, 0.72, 0.30, 0.95)
+	flash_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	flash_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	flash_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	flash_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	side_vm = Node3D.new()
+	side_vm.name = "SideViewmodel"
+	side_vm.position = SIDE_BASE
+	side_vm.visible = false
+	cam.add_child(side_vm)
+
+	# --- 1911 .45: slide group, frame, wood grips, hand ---------------------
+	side_model_1911 = Node3D.new()
+	side_model_1911.name = "Pistol1911"
+	side_vm.add_child(side_model_1911)
+	side_slide = Node3D.new()
+	side_slide.name = "Slide"
+	side_model_1911.add_child(side_slide)
+	_box(side_slide, Vector3(0.0305, 0.033, 0.215), Vector3(0.0, 0.030, -0.045), steel)
+	_box(side_slide, Vector3(0.008, 0.010, 0.030), Vector3(0.0, 0.050, 0.045), dark)
+	_box(side_slide, Vector3(0.004, 0.010, 0.014), Vector3(0.0, 0.050, -0.150), dark)
+	_cyl(side_slide, 0.0075, 0.030, Vector3(0.0, 0.030, -0.165), Vector3(90.0, 0.0, 0.0), dark)
+	_box(side_model_1911, Vector3(0.028, 0.026, 0.150), Vector3(0.0, 0.008, -0.020), dark)
+	_cyl(side_model_1911, 0.0105, 0.012, Vector3(0.0, 0.030, -0.156), Vector3(90.0, 0.0, 0.0), steel)
+	_box(side_model_1911, Vector3(0.032, 0.108, 0.050), Vector3(0.0, -0.050, 0.048), wood, Vector3(12.0, 0.0, 0.0))
+	_box(side_model_1911, Vector3(0.030, 0.070, 0.012), Vector3(0.0, -0.050, 0.072), dark, Vector3(12.0, 0.0, 0.0))
+	_box(side_model_1911, Vector3(0.013, 0.005, 0.050), Vector3(0.0, -0.024, -0.052), dark)
+	_box(side_model_1911, Vector3(0.013, 0.030, 0.006), Vector3(0.0, -0.010, -0.074), dark)
+	_box(side_model_1911, Vector3(0.006, 0.020, 0.008), Vector3(0.0, -0.006, -0.040), steel, Vector3(-18.0, 0.0, 0.0))
+	_box(side_model_1911, Vector3(0.008, 0.030, 0.012), Vector3(0.0, 0.040, 0.070), steel, Vector3(-24.0, 0.0, 0.0))
+	_side_hand(side_model_1911, glove, sleeve, -0.010)
+
+	# --- .357 revolver: frame, barrel + rib, rotating cylinder, hand --------
+	side_model_rev = Node3D.new()
+	side_model_rev.name = "Revolver"
+	side_vm.add_child(side_model_rev)
+	_box(side_model_rev, Vector3(0.026, 0.042, 0.095), Vector3(0.0, 0.014, -0.010), steel)
+	_box(side_model_rev, Vector3(0.030, 0.050, 0.028), Vector3(0.0, 0.020, 0.050), steel)
+	_cyl(side_model_rev, 0.0100, 0.175, Vector3(0.0, 0.028, -0.135), Vector3(90.0, 0.0, 0.0), steel)
+	_box(side_model_rev, Vector3(0.016, 0.009, 0.175), Vector3(0.0, 0.040, -0.135), dark)
+	_cyl(side_model_rev, 0.0045, 0.110, Vector3(0.0, 0.012, -0.115), Vector3(90.0, 0.0, 0.0), dark)
+	_box(side_model_rev, Vector3(0.022, 0.012, 0.016), Vector3(0.0, 0.045, 0.045), dark)
+	_box(side_model_rev, Vector3(0.004, 0.013, 0.016), Vector3(0.0, 0.049, -0.215), dark)
+	_box(side_model_rev, Vector3(0.008, 0.028, 0.012), Vector3(0.0, 0.046, 0.066), steel, Vector3(-20.0, 0.0, 0.0))
+	side_cyl = Node3D.new()
+	side_cyl.name = "Cylinder"
+	side_cyl.position = Vector3(0.0, 0.028, -0.035)
+	side_model_rev.add_child(side_cyl)
+	_cyl(side_cyl, 0.0255, 0.058, Vector3.ZERO, Vector3(90.0, 0.0, 0.0), steel)
+	for i in 6:
+		var ca: float = TAU * float(i) / 6.0
+		_cyl(side_cyl, 0.0045, 0.060, Vector3(cos(ca) * 0.017, sin(ca) * 0.017, 0.0), Vector3(90.0, 0.0, 0.0), dark)
+	_box(side_model_rev, Vector3(0.031, 0.110, 0.050), Vector3(0.0, -0.048, 0.060), wood, Vector3(17.0, 0.0, 0.0))
+	_box(side_model_rev, Vector3(0.029, 0.072, 0.012), Vector3(0.0, -0.046, 0.084), dark, Vector3(17.0, 0.0, 0.0))
+	_box(side_model_rev, Vector3(0.013, 0.005, 0.050), Vector3(0.0, -0.026, -0.040), dark)
+	_box(side_model_rev, Vector3(0.013, 0.030, 0.006), Vector3(0.0, -0.012, -0.062), dark)
+	_box(side_model_rev, Vector3(0.006, 0.020, 0.008), Vector3(0.0, -0.008, -0.028), steel, Vector3(-18.0, 0.0, 0.0))
+	_side_hand(side_model_rev, glove, sleeve, -0.012)
+
+	# One shared flash burst + light, moved to each weapon's muzzle.
+	side_flash = Node3D.new()
+	side_flash.name = "SideFlash"
+	side_flash.position = side_muzzle
+	side_flash.visible = false
+	side_vm.add_child(side_flash)
+	_ball(side_flash, 0.036, Vector3(0.0, 0.0, -0.006), flash_mat, Vector3(1.0, 1.0, 1.6))
+	_ball(side_flash, 0.022, Vector3(0.0, 0.0, -0.050), flash_mat, Vector3(0.55, 0.55, 3.0))
+	_ball(side_flash, 0.019, Vector3(0.0, 0.0, -0.015), flash_mat, Vector3(2.6, 0.55, 0.75))
+	_ball(side_flash, 0.018, Vector3(0.0, 0.010, -0.015), flash_mat, Vector3(0.55, 2.1, 0.75))
+	side_flash_light = OmniLight3D.new()
+	side_flash_light.name = "SideFlashLight"
+	side_flash_light.light_color = Color(1.0, 0.72, 0.36)
+	side_flash_light.light_energy = 0.0
+	side_flash_light.omni_range = 2.0
+	side_flash_light.omni_attenuation = 1.6
+	side_flash_light.shadow_enabled = false
+	side_flash_light.position = side_muzzle + Vector3(0.0, 0.0, -0.05)
+	side_vm.add_child(side_flash_light)
+	for nd in side_vm.find_children("*", "MeshInstance3D", true, false):
+		(nd as MeshInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	side_model_rev.visible = false
+	side_model_1911.visible = str(side_def.get("id", "1911")) == "1911"
 
 
 func _setup_hud() -> void:
@@ -2929,6 +3194,12 @@ func _on_menu_setting_changed(key: String, _value) -> void:
 	_apply_menu_settings()
 	if key == "gun" or key == "ammo" or key == "supp":
 		_loadout_changed()
+		return
+	if key == "sidearm":
+		# Swap the holstered sidearm only; the rifle and its magazine stay put.
+		_loadout_apply(true)
+		last_report = "SIDEARM  |  %s  |  %s" % [str(side_def["name"]), str(side_def.get("note", ""))]
+		_update_hud()
 		return
 	if key == "scope":
 		# Picked from the pause menu: change the optic without refilling.
@@ -3013,6 +3284,24 @@ func _loadout_apply(sync_from_menu: bool) -> void:
 		ammo_index = posmod(int(menu.values.get("ammo", 0)), Loadout.AMMOS.size())
 		supp_on = bool(menu.values.get("supp", false))
 		scope_index = posmod(int(menu.values.get("scope", 1)), Loadout.SCOPES.size())
+		side_index = posmod(int(menu.values.get("sidearm", 0)), Loadout.SIDEARMS.size())
+	side_def = Loadout.sidearm(side_index)
+	side_mag = int(side_def["mag"])
+	side_speed = float(side_def["muzzle"])
+	side_drag = float(side_def["drag_k"])
+	side_power = int(side_def["power"])
+	side_kick_time = float(side_def["bolt"])
+	side_muzzle = Vector3(0.0, 0.030, -0.180) if str(side_def["id"]) == "1911" else Vector3(0.0, 0.028, -0.224)
+	if not side_reloading:
+		side_ammo = side_mag
+	side_reserve = int(side_def.get("spare", 0))
+	if side_model_1911 != null:
+		side_model_1911.visible = str(side_def["id"]) == "1911"
+		side_model_rev.visible = str(side_def["id"]) != "1911"
+		if side_slide != null:
+			side_slide.position = Vector3.ZERO
+		if side_cyl != null:
+			side_cyl.rotation.z = 0.0
 	gun_def = Loadout.gun(gun_index)
 	ammo_def = Loadout.ammo(ammo_index)
 	gun_mag = int(gun_def["mag"])
@@ -3242,6 +3531,7 @@ func _mission_begin() -> void:
 			yaw = deg_to_rad(_dev_start.z)
 			pitch = deg_to_rad(_dev_start.w)
 	mission_reserve = MISSION_ROUNDS - gun_mag
+	_side_reset()
 	mission_kills = 0
 	mission_score = 0
 	mission_misses = 0
@@ -3295,7 +3585,7 @@ func _mission_hit(col, pos: Vector3, shot_time: float, drop_cm: float, drift_cm:
 		en.flinch_t = 0.0
 		_shot_close_set.clear()
 	# Power 2 (BRUIN .50 or HOLLOW POINT) drops a hostile with a body hit.
-	var res: Dictionary = en.hit(zone, gun_power)
+	var res: Dictionary = en.hit(zone, shot_power)
 	var killed := bool(res.get("killed", false))
 	var pts := int(res.get("points", 0))
 	mission_score += pts
@@ -3501,7 +3791,7 @@ func _process(delta: float) -> void:
 			_mission_wait = maxf(0.0, _mission_wait - delta)
 			if _mission_wait <= 0.0:
 				_mission_finish(true)
-		elif not _mission_done and ammo <= 0 and mission_reserve <= 0 and bolt_timer <= 0.0 and reload_timer <= 0.0 and active_bullet == null:
+		elif not _mission_done and ammo <= 0 and mission_reserve <= 0 and side_ammo + side_reserve <= 0 and side_timer <= 0.0 and bolt_timer <= 0.0 and reload_timer <= 0.0 and active_bullet == null:
 			_mission_finish(false)
 	# Hold the hit-confirm ticks until the reticle is back on screen: with
 	# bullet follow on, the strike happens under the chase camera, and a flash
@@ -3557,6 +3847,21 @@ func _process(delta: float) -> void:
 			# If the player is still holding RMB, bring the optic back up.
 			if not test_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 				aiming = true
+			_update_hud()
+	# Sidearm: one timer covers both the shot-to-shot hammer and the reload.
+	# It only runs while the pistol is in hand; _toggle_sidearm() refuses to
+	# holster mid-cycle, so it can never strand the timer.
+	if side_anim_t > 0.0:
+		side_anim_t = maxf(0.0, side_anim_t - delta)
+	if side_timer > 0.0 and side_out:
+		side_timer = maxf(0.0, side_timer - delta)
+		if side_timer <= 0.0 and side_reloading:
+			side_reloading = false
+			side_ammo += side_reload_n
+			if mission_active and not test_mode:
+				side_reserve = maxi(0, side_reserve - side_reload_n)
+			side_reload_n = 0
+			last_report = "SIDEARM READY  |  %s  |  %d / %d" % [str(side_def["name"]), side_ammo, side_mag]
 			_update_hud()
 	# Tip a struck target away from the shooter over 0.42 s. Only the pivot
 	# (silhouette + hit boxes) tips; the berm and base stay put.
@@ -3619,7 +3924,11 @@ func _process(delta: float) -> void:
 			player.rotation.y = yaw + sway_x + _camera_recoil_yaw()
 			cam.rotation.x = pitch + sway_y + _camera_recoil_pitch()
 			cam.rotation.z = _camera_recoil_roll()
-		var want := _scope_fov() if aiming else HIP_FOV
+		# Sidearm: no glass. RMB only tucks the pistol to the middle of the
+		# screen and tightens the view to SIDE_AIM_FOV for iron sights.
+		var want := HIP_FOV
+		if aiming:
+			want = SIDE_AIM_FOV if side_out else _scope_fov()
 		cam.fov = lerp(cam.fov, want, 1.0 - exp(-delta * 18.0))
 		var in_bullet_cam: bool = bullet_cam_node != null and bullet_cam_node.current
 		var scoped := cam.fov < 18.0 and not in_bullet_cam
@@ -3630,7 +3939,9 @@ func _process(delta: float) -> void:
 		cam.near = 20.0 if scoped else 0.05
 		hud.set_scope_active(scoped)
 		hud.reticle.px_per_mil = maxf(1.0, hud.reticle.size.y * 0.5 / tan(deg_to_rad(maxf(cam.fov, 0.1) * 0.5)) * 0.001)
-		viewmodel.visible = not scoped and not in_bullet_cam
+		viewmodel.visible = not scoped and not in_bullet_cam and not side_out
+		if side_vm != null:
+			side_vm.visible = side_out and not scoped and not in_bullet_cam
 		hud.reticle.visible = not in_bullet_cam
 		if not test_mode:
 			if Input.mouse_mode == Input.MOUSE_MODE_CAPTURED:
@@ -3638,6 +3949,8 @@ func _process(delta: float) -> void:
 				hud.prompt_label.text = "HOLD RMB TO SCOPE  ·  LMB TO FIRE  ·  SHIFT STEADY"
 				if mission_active:
 					hud.prompt_label.text = "WASD MOVE  ·  SHIFT SPRINT / STEADY  ·  RMB SCOPE  ·  LMB FIRE"
+				if side_out:
+					hud.prompt_label.text = "SIDEARM  ·  LMB FIRE  ·  RMB SIGHTS  ·  R RELOAD  ·  F RIFLE"
 			else:
 				# Never draw the capture prompt across the scope aperture.
 				hud.prompt_label.visible = not scoped and not in_bullet_cam
@@ -3733,6 +4046,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			toggle_bullet_cam()
 		elif event.physical_keycode == KEY_R:
 			reload()
+		elif event.physical_keycode == KEY_F:
+			_toggle_sidearm()
 		elif event.physical_keycode == KEY_T:
 			if mission_active:
 				reset_range(false)
@@ -3830,10 +4145,14 @@ func _update_impact_marker() -> void:
 		return
 	var fwd := -cam.global_transform.basis.z
 	var up := cam.global_transform.basis.y
-	var ang := _zero_angle(zero_range)
+	var ang := 0.0 if side_out else _zero_angle(zero_range)
 	var dir := (fwd * cos(ang) + up * sin(ang)).normalized()
 	var origin := cam.global_position + fwd * 0.05
-	var la: Dictionary = Lookahead.impact(get_world_3d().direct_space_state, origin, dir, gun_speed, wind, gun_drag, float(ammo_def["life"]))
+	# The pistol is flat-sighted and uses its own short flight model; with the
+	# rifle's 200 m zero the marker would predict a wild arc at 10 m.
+	var la: Dictionary = Lookahead.impact(get_world_3d().direct_space_state, origin, dir,
+		side_speed if side_out else gun_speed, wind, side_drag if side_out else gun_drag,
+		float(Loadout.SIDE_AMMO["life"]) if side_out else float(ammo_def["life"]))
 	var pt: Vector3 = la["pos"]
 	var screen_pt: Vector2 = cam.unproject_position(pt)
 	var vp: Vector2 = r.size
@@ -3854,6 +4173,8 @@ func _zero_angle(range_m: float) -> float:
 
 
 func adjust_zero(step: int) -> void:
+	if side_out:
+		return
 	zero_range = clampf(zero_range + ZERO_STEP * step, ZERO_MIN, ZERO_MAX)
 	if _zero_angle(zero_range) >= 0.699:
 		# Solver hit its 40 deg ceiling: this round cannot reach that far
@@ -3865,6 +4186,9 @@ func adjust_zero(step: int) -> void:
 
 
 func fire() -> void:
+	if side_out:
+		_fire_sidearm()
+		return
 	if bolt_timer > 0.0 or reload_timer > 0.0:
 		return
 	if ammo <= 0:
@@ -3873,6 +4197,9 @@ func fire() -> void:
 		return
 	ammo -= 1
 	bolt_timer = gun_bolt_time
+	shot_power = gun_power
+	shot_mass = float(gun_def.get("mass_g", 9.7)) * 0.001
+	shot_frag = float(ammo_def.get("frag", 1.0))
 	_eject_done = false
 	_recoil_age = 0.0
 	_flash_t = 0.06
@@ -3895,6 +4222,8 @@ func fire() -> void:
 			if sfx_supp != null:
 				sfx_supp.play()
 		elif sfx_shot != null:
+			# Reset the pitch the sidearm borrows for its handgun crack.
+			sfx_shot.pitch_scale = 1.0
 			sfx_shot.play()
 		_bolt_sfx_done = bool(gun_def["auto"])
 		if flash_root != null:
@@ -3946,6 +4275,9 @@ func fire() -> void:
 
 
 func reload() -> void:
+	if side_out:
+		_side_reload()
+		return
 	if ammo >= gun_mag or reload_timer > 0.0:
 		return
 	if mission_active:
@@ -4122,6 +4454,31 @@ func _vm_update(delta: float) -> void:
 		hand_r_root.position = hand_pos
 		hand_r_root.rotation = hand_rot
 	viewmodel.position = vm_pos
+	# Sidearm pose: same kick curve scaled to a handgun; SIDE_AIM_BASE pulls
+	# it to the centre when the iron sights are up, reload dips it out of view.
+	if side_vm != null:
+		var in_bullet: bool = bullet_cam_node != null and bullet_cam_node.current
+		side_aim = move_toward(side_aim, 1.0 if (aiming and side_out and not in_bullet) else 0.0, delta * 9.0)
+		var sm: float = _sstep(side_aim)
+		var sp: Vector3 = SIDE_BASE.lerp(SIDE_AIM_BASE, sm) + Vector3(0.0, 0.008 * kick, 0.030 * kick)
+		var sr: Vector3 = Vector3(deg_to_rad(6.5) * kick, 0.0, deg_to_rad(-1.5) * kick) * (1.0 - sm)
+		if side_reloading:
+			var stu: float = clampf(1.0 - side_timer / maxf(float(side_def["reload"]), 0.1), 0.0, 1.0)
+			var dip: float = _sstep((stu - 0.04) / 0.14) * (1.0 - _sstep((stu - 0.80) / 0.16))
+			sp += Vector3(0.018 * dip, -0.115 * dip, 0.030 * dip)
+			sr += Vector3(deg_to_rad(-34.0) * dip, 0.0, deg_to_rad(9.0) * dip)
+		side_vm.position = sp
+		side_vm.rotation = sr
+		var sback: float = 1.0 - clampf(side_anim_t / maxf(side_kick_time, 0.05), 0.0, 1.0)
+		if side_slide != null:
+			side_slide.position = Vector3(0.0, 0.0, 0.030 * sin(sback * PI))
+		if side_cyl != null:
+			side_cyl.rotation.z = sback * TAU / 6.0
+		if side_flash != null:
+			var fk2: float = clampf(_flash_t / 0.06, 0.0, 1.0)
+			side_flash.visible = fk2 > 0.0 and side_out
+			if side_flash_light != null:
+				side_flash_light.light_energy = 2.6 * fk2 * fk2
 	viewmodel.rotation = vm_rot
 
 
@@ -4241,7 +4598,7 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 		var pitch := 1.0
 		# Physics-based fragmentation: the round's mass and kinetic energy drive
 		# how many shards, how big and how fast they fly (see fragments.gd).
-		Fragments.spawn(self, pos, result["normal"], result.get("velocity_vec", Vector3.ZERO), float(gun_def.get("mass_g", 9.7)) * 0.001, surf, float(ammo_def.get("frag", 1.0)))
+		Fragments.spawn(self, pos, result["normal"], result.get("velocity_vec", Vector3.ZERO), shot_mass, surf, shot_frag)
 		if surf == "dirt":
 			ip = sfx_impact_dirt
 		elif surf == "wood":
@@ -4274,7 +4631,7 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			ip.volume_db = float(ip.get_meta("base_db")) + atten
 			ip.play()
 	if col != null and col.has_meta("prop") and is_instance_valid(col):
-		Props.hit(self, col, pos, result.get("velocity_vec", Vector3.ZERO), result.get("exit_velocity_vec", Vector3.ZERO), float(gun_def.get("mass_g", 9.7)) * 0.001)
+		Props.hit(self, col, pos, result.get("velocity_vec", Vector3.ZERO), result.get("exit_velocity_vec", Vector3.ZERO), shot_mass)
 	# A penetrating round reports the strike, flies on and reports whatever it
 	# hits next. Only its first strike may score, count a miss, or resolve a
 	# course shot; later strikes are just the exit spray / backstop thump.
@@ -4595,10 +4952,18 @@ func _update_hud() -> void:
 	var ammo_txt := "%d / %d" % [ammo, gun_mag]
 	if mission_active:
 		ammo_txt += "  (+%d spare)" % mission_reserve
+	var gun_txt := "%s  %s%s" % [str(gun_def.get("name", "")), str(ammo_def.get("name", "")), " +SUPP" if supp_on else ""]
+	if side_out:
+		gun_txt = "%s  BALL  [F RIFLE]" % str(side_def["name"])
+		zoom_txt = "IRON SIGHTS"
+		ammo_txt = "%d / %d" % [side_ammo, side_mag]
+		if mission_active:
+			ammo_txt += "  (+%d spare)" % side_reserve
+	else:
+		zoom_txt += " [Q/E]"
 	# Crosswind on its own line: one merged WIND line ran into the centre banner.
-	hud.info_label.text = "GUN    %s  %s%s\nZERO   %d m\nWIND   %.1f m/s %s  %s %+.1f\nCROSS  %+.1f m/s\nSCOPE  %s [Q/E]\nAMMO   %s\nBULLET FOLLOW  %s [B]" % [
-		str(gun_def.get("name", "")), str(ammo_def.get("name", "")),
-		" +SUPP" if supp_on else "", int(zero_range), wind.length(), wind_dir, trend, gust, wind.x,
+	hud.info_label.text = "GUN    %s\nZERO   %s\nWIND   %.1f m/s %s  %s %+.1f\nCROSS  %+.1f m/s\nSCOPE  %s\nAMMO   %s\nBULLET FOLLOW  %s [B]" % [
+		gun_txt, "n/a" if side_out else "%d m" % int(zero_range), wind.length(), wind_dir, trend, gust, wind.x,
 		zoom_txt, ammo_txt, "ON" if bullet_cam else "OFF",
 	]
 	hud.set_bullet_cam(bullet_cam)
@@ -4617,7 +4982,7 @@ func _update_hud() -> void:
 			# Outposts (Stage 1): show the distance to whichever site is nearest.
 			var comp_d: float = _nearest_site_dist()
 			hud.stats_label.text = "FREE ROAM  |  HOSTILES %d/%d  |  OUTPOST %d m  |  ROUNDS %d  |  SCORE %d  |  T RESTARTS" % [
-				mission_kills, mission_enemies.size(), int(round(comp_d)), ammo + mission_reserve, mission_score,
+				mission_kills, mission_enemies.size(), int(round(comp_d)), ammo + mission_reserve + side_ammo + side_reserve, mission_score,
 			]
 		elif course_active:
 			hud.stats_label.text = "QUALIFICATION  |  TARGET %d/%d  |  SCORE %d / %d  |  T RESTARTS" % [
@@ -4662,6 +5027,7 @@ func reset_range(keep_course: bool = false) -> void:
 	bolt_timer = 0.0
 	reload_timer = 0.0
 	reload_pending = false
+	_side_reset()
 	Engine.time_scale = 1.0
 	if bullet_cam_node != null:
 		bullet_cam_node.current = false
