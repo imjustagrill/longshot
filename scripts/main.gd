@@ -304,6 +304,10 @@ var _jeep_front: Node3D
 var _beacons: Array = []
 var _flags: Array = []
 var _mm: Dictionary = {}
+# Web art-harness shortcut (?start=x,z,yaw,pitch): drop the player at any point
+# on the valley so an art pass can be inspected up close without walking there.
+var _dev_start := Vector4.ZERO
+var _has_dev_start := false
 
 var _mat_plate: StandardMaterial3D
 var _mat_metal: StandardMaterial3D
@@ -338,6 +342,17 @@ func _ready() -> void:
 	if test_mode:
 		bullet_cam = false
 		Wind.scale = 1.0
+	elif OS.has_feature("web"):
+		# Art-harness shortcut: ?start=x,z,yaw,pitch places the player anywhere
+		# on the valley at mission start (metres and degrees). Handy for
+		# eyeballing the compound or an enemy model without walking 400 m.
+		var q := str(JavaScriptBridge.eval("window.location.search"))
+		var qi := q.find("start=")
+		if qi >= 0:
+			var bits := q.substr(qi + 6).split("&")[0].split(",")
+			if bits.size() >= 2:
+				_dev_start = Vector4(bits[0].to_float(), bits[1].to_float(), bits[2].to_float() if bits.size() > 2 else 0.0, bits[3].to_float() if bits.size() > 3 else 0.0)
+				_has_dev_start = true
 	# Never request pointer lock here: browsers only grant it from a click.
 	# The click handler in _unhandled_input asks for it, and arrow keys plus
 	# Space keep the range playable when capture is refused.
@@ -1451,43 +1466,178 @@ func _base_prism(parent: Node, base_z: float, height: float, depth_x: float, pos
 
 
 func _base_barracks(r: Node3D, pos: Vector3, roof: Material) -> void:
+	# Base rework (2026-12-18): footing plinth, overhanging eave fascia, ridge
+	# cap and roof ribs, framed windows with sills, a door with a canopy and a
+	# wall lamp. The box is now the same size as before behind the detail.
 	var root := Node3D.new()
 	root.position = pos
 	r.add_child(root)
-	_base_box(root, Vector3(30.0, 4.0, 8.0), Vector3(0.0, 2.0, 0.0), _mm["wall"], true, "wood")
-	_base_prism(root, 8.2, 1.9, 30.3, Vector3(0.0, 4.95, 0.0), roof)
+	var dark: Material = _mm["olive_dk"]
+	var concrete: Material = _mm["concrete"]
+	var concrete_dk: Material = _mm["concrete_dk"]
+	_base_box(root, Vector3(30.5, 0.5, 8.5), Vector3(0.0, 0.25, 0.0), concrete_dk, true, "rock")
+	_base_box(root, Vector3(30.0, 3.9, 8.0), Vector3(0.0, 2.2, 0.0), _mm["wall"], true, "wood")
+	_base_prism(root, 8.24, 1.95, 30.3, Vector3(0.0, 4.95, 0.0), roof)
+	_box(root, Vector3(30.9, 0.22, 8.9), Vector3(0.0, 4.16, 0.0), dark)
+	_cyl(root, 0.14, 30.9, Vector3(0.0, 5.95, 0.0), Vector3(0.0, 0.0, 90.0), roof)
+	# Roof ribs run down the slope at atan(1.95 / 4.12) = 25.3 deg.
+	for i in 7:
+		var rx := -12.6 + float(i) * 4.2
+		for sgn in [-1.0, 1.0]:
+			var sd: float = sgn
+			_box(root, Vector3(0.10, 0.09, 4.5), Vector3(rx, 4.99, sd * 2.04), roof, Vector3(sd * 25.3, 0.0, 0.0))
+	# Roof vents: a pair of short stacks near the ridge.
+	for vx in [-9.0, 9.0]:
+		_box(root, Vector3(0.55, 0.65, 0.55), Vector3(vx, 5.55, -1.55), concrete_dk)
+		_box(root, Vector3(0.75, 0.10, 0.75), Vector3(vx, 5.90, -1.55), dark)
+	# Windows: frame behind, glass proud, mullion and sill.
 	for i in 5:
-		_box(root, Vector3(1.7, 1.2, 0.12), Vector3(-12.0 + float(i) * 6.0, 2.7, 4.03), _mm["glass"])
-	_box(root, Vector3(1.1, 2.1, 0.14), Vector3(0.0, 1.05, 4.03), _mm["olive_dk"])
-	_box(root, Vector3(3.2, 0.25, 1.6), Vector3(0.0, 0.12, 4.9), _mm["concrete"])
+		var wx := -12.0 + float(i) * 6.0
+		_box(root, Vector3(1.92, 1.42, 0.16), Vector3(wx, 2.7, 4.00), dark)
+		_box(root, Vector3(1.7, 1.2, 0.12), Vector3(wx, 2.7, 4.03), _mm["glass"])
+		_box(root, Vector3(0.07, 1.2, 0.03), Vector3(wx, 2.7, 4.10), dark)
+		_box(root, Vector3(2.05, 0.10, 0.24), Vector3(wx, 1.97, 4.06), concrete)
+	# Door: frame, leaf, canopy and a bulkhead lamp on the right of the frame.
+	_box(root, Vector3(1.34, 2.30, 0.14), Vector3(0.0, 1.16, 4.02), dark)
+	_box(root, Vector3(1.06, 2.08, 0.08), Vector3(0.0, 1.04, 4.06), _mm["olive"])
+	_box(root, Vector3(0.10, 0.10, 0.05), Vector3(0.36, 1.02, 4.11), _mm["metal"])
+	_box(root, Vector3(2.0, 0.14, 1.15), Vector3(0.0, 2.44, 4.58), dark)
+	_box(root, Vector3(0.16, 0.11, 0.13), Vector3(0.86, 2.62, 4.06), _mm["white"])
+	# Side: AC condenser with a grille and a drain pipe at the corner.
+	# Side wall: AC condenser with a grille and a downpipe at the corner.
+	_box(root, Vector3(0.55, 0.75, 1.1), Vector3(15.15, 2.5, -1.6), concrete)
+	_box(root, Vector3(0.06, 0.55, 0.9), Vector3(15.44, 2.5, -1.6), dark)
+	_cyl(root, 0.08, 3.9, Vector3(15.10, 1.95, 3.85), Vector3.ZERO, dark)
 
 
 func _base_hangar(r: Node3D, pos: Vector3, roof: Material) -> void:
+	# Base rework (2026-12-18): plinth, eave fascia, ribbed roof with a ridge cap
+	# and vents, side windows beside the hangar mouth, door lamps. Same footprint.
 	var root := Node3D.new()
 	root.position = pos
 	r.add_child(root)
-	_base_box(root, Vector3(36.0, 8.0, 24.0), Vector3(0.0, 4.0, 0.0), _mm["concrete"], true, "rock")
+	var dark: Material = _mm["olive_dk"]
+	var concrete: Material = _mm["concrete"]
+	var concrete_dk: Material = _mm["concrete_dk"]
+	_base_box(root, Vector3(36.6, 0.55, 24.6), Vector3(0.0, 0.275, 0.0), concrete_dk, true, "rock")
+	_base_box(root, Vector3(36.0, 7.6, 24.0), Vector3(0.0, 4.25, 0.0), concrete, true, "rock")
 	_base_prism(root, 24.0, 4.6, 36.4, Vector3(0.0, 10.3, 0.0), roof)
+	_box(root, Vector3(36.9, 0.26, 24.9), Vector3(0.0, 8.02, 0.0), dark)
+	_cyl(root, 0.18, 36.9, Vector3(0.0, 12.66, 0.0), Vector3(0.0, 0.0, 90.0), roof)
+	# Roof ribs: slope atan(4.6 / 12.0) = 21.0 deg, slope length 12.85 m.
+	for i in 9:
+		var rx := -16.0 + float(i) * 4.0
+		for sgn in [-1.0, 1.0]:
+			var sd: float = sgn
+			_box(root, Vector3(0.12, 0.10, 12.9), Vector3(rx, 10.31, sd * 6.0), roof, Vector3(sd * 21.0, 0.0, 0.0))
+	# Ridge turbine vents.
+	for vx in [-10.0, 10.0]:
+		_cyl(root, 0.55, 0.85, Vector3(vx, 12.95, 0.0), Vector3.ZERO, concrete_dk)
+		_ball(root, 0.55, Vector3(vx, 13.45, 0.0), dark, Vector3(1.0, 0.55, 1.0))
 	# Dark hangar mouth with a yellow hazard frame on the face toward the shooter.
-	_box(root, Vector3(24.0, 6.2, 0.2), Vector3(0.0, 3.2, 12.05), _mm["glass"])
+	_box(root, Vector3(24.0, 6.2, 0.2), Vector3(0.0, 3.3, 12.05), _mm["glass"])
 	_box(root, Vector3(28.0, 0.4, 0.36), Vector3(0.0, 6.55, 12.15), _mm["hazard"])
 	for sx in [-13.6, 13.6]:
 		_box(root, Vector3(0.4, 6.6, 0.36), Vector3(sx, 3.3, 12.15), _mm["hazard"])
+	# High windows on the flanking wall at the mouth, frames and sills.
+	for wx in [-16.2, 16.2]:
+		_box(root, Vector3(1.7, 2.0, 0.16), Vector3(wx, 4.4, 12.02), dark)
+		_box(root, Vector3(1.45, 1.75, 0.12), Vector3(wx, 4.4, 12.05), _mm["glass"])
+		_box(root, Vector3(0.07, 1.75, 0.03), Vector3(wx, 4.4, 12.12), dark)
+	# Lamps over the mouth corners and a downpipe at the left corner.
+	for lx in [-11.6, 11.6]:
+		_box(root, Vector3(0.22, 0.14, 0.18), Vector3(lx, 7.05, 12.20), _mm["white"])
+	_cyl(root, 0.09, 7.4, Vector3(-18.2, 4.2, 12.10), Vector3.ZERO, dark)
 
 
 func _base_tower(r: Node3D, pos: Vector3) -> void:
+	# Base rework (2026-12-18): ladder with rungs, platform railing, a searchlight
+	# slung under the deck and a whip antenna on the roof, so the tower reads as a
+	# manned post rather than an empty bucket.
 	var root := Node3D.new()
 	root.position = pos
 	r.add_child(root)
+	var dark: Material = _mm["olive_dk"]
 	for lx in [-1.5, 1.5]:
 		for lz in [-1.5, 1.5]:
-			_cyl(root, 0.16, 7.4, Vector3(lx, 3.7, lz), Vector3.ZERO, _mm["olive_dk"])
+			_cyl(root, 0.16, 7.4, Vector3(lx, 3.7, lz), Vector3.ZERO, dark)
 	for lv in 2:
-		_limb(root, Vector3(-1.5, 1.0 + lv * 2.8, 1.5), Vector3(1.5, 3.2 + lv * 2.8, 1.5), 0.07, 0.07, _mm["olive_dk"])
+		for sgn in [-1.0, 1.0]:
+			var sd: float = sgn
+			_limb(root, Vector3(-1.5, 1.0 + lv * 2.8, sd * 1.5), Vector3(1.5, 3.2 + lv * 2.8, sd * 1.5), 0.07, 0.07, dark)
+			_limb(root, Vector3(sd * 1.5, 1.0 + lv * 2.8, -1.5), Vector3(sd * 1.5, 3.2 + lv * 2.8, 1.5), 0.07, 0.07, dark)
 	_box(root, Vector3(4.2, 0.28, 4.2), Vector3(0.0, 7.5, 0.0), _mm["concrete_dk"])
+	# Railing: four rails on corner posts.
+	for y in [7.95, 8.45]:
+		for sgn in [-1.0, 1.0]:
+			var sd: float = sgn
+			_box(root, Vector3(4.1, 0.07, 0.07), Vector3(0.0, y, sd * 2.02), dark)
+			_box(root, Vector3(0.07, 0.07, 4.1), Vector3(sd * 2.02, y, 0.0), dark)
+	for px in [-2.0, 0.0, 2.0]:
+		for pz in [-2.0, 2.0]:
+			_box(root, Vector3(0.08, 1.0, 0.08), Vector3(px, 7.85, pz), dark)
+	for pz in [-2.0, 0.0, 2.0]:
+		for px in [-2.0, 2.0]:
+			_box(root, Vector3(0.08, 1.0, 0.08), Vector3(px, 7.85, pz), dark)
 	_cyl(root, 2.0, 2.2, Vector3(0.0, 8.8, 0.0), Vector3.ZERO, _mm["olive"])
-	_cyl(root, 2.4, 0.35, Vector3(0.0, 10.05, 0.0), Vector3.ZERO, _mm["olive_dk"])
+	_cyl(root, 2.4, 0.35, Vector3(0.0, 10.05, 0.0), Vector3.ZERO, dark)
 	_box(root, Vector3(2.6, 0.9, 0.14), Vector3(0.0, 9.05, 1.95), _mm["glass"])
+	_box(root, Vector3(2.8, 0.10, 0.30), Vector3(0.0, 9.55, 2.12), dark)
+	# Searchlight under the deck, facing outward.
+	_box(root, Vector3(0.16, 0.22, 0.16), Vector3(0.0, 7.30, 1.70), _mm["metal"])
+	_box(root, Vector3(0.36, 0.30, 0.44), Vector3(0.0, 7.16, 1.95), _mm["metal"])
+	_box(root, Vector3(0.26, 0.22, 0.05), Vector3(0.0, 7.16, 2.18), _mm["white"])
+	# Ladder up the front face (-z, away from the compound): rails and rungs.
+	for lx in [-0.26, 0.26]:
+		_cyl(root, 0.035, 7.0, Vector3(lx, 3.5, -1.72), Vector3.ZERO, _mm["metal"])
+	for ri in 18:
+		_box(root, Vector3(0.52, 0.045, 0.045), Vector3(0.0, 0.55 + float(ri) * 0.37, -1.72), _mm["metal"])
+	# Whip antenna on the roof.
+	_cyl(root, 0.025, 2.3, Vector3(0.7, 11.3, -0.6), Vector3.ZERO, _mm["metal"])
+	_ball(root, 0.07, Vector3(0.7, 12.45, -0.6), _mm["hazard"])
+
+
+func _base_watertower(r: Node3D, pos: Vector3) -> void:
+	# Base rework (2026-12-18): a 22 m water tower gives the compound a landmark
+	# that reads from the perch. Legs splay 3.4 m -> 2.0 m, braced at two levels.
+	var root := Node3D.new()
+	root.position = pos
+	r.add_child(root)
+	var dark: Material = _mm["olive_dk"]
+	var concrete: Material = _mm["concrete"]
+	var tank: Material = _mm["tank"]
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_limb(root, Vector3(sx * 3.4, 0.0, sz * 3.4), Vector3(sx * 2.0, 15.6, sz * 2.0), 0.26, 0.14, dark)
+	for lv in [5.4, 10.6]:
+		var lv_f: float = lv
+		var lr: float = 3.4 - (3.4 - 2.0) * (lv_f / 15.6)
+		for sgn in [-1.0, 1.0]:
+			var sd: float = sgn
+			_limb(root, Vector3(-lr, lv, sd * lr), Vector3(lr, lv + 0.4, sd * lr), 0.07, 0.07, dark)
+			_limb(root, Vector3(sd * lr, lv, -lr), Vector3(sd * lr, lv + 0.4, lr), 0.07, 0.07, dark)
+	# Central riser and the cross-bracing on each face.
+	_cyl(root, 0.32, 15.6, Vector3(0.0, 7.8, 0.0), Vector3.ZERO, concrete)
+	for sd2 in [-1.0, 1.0]:
+		var sd: float = sd2
+		_limb(root, Vector3(-3.4, 0.3, sd * 3.4), Vector3(2.0, 15.4, sd * 2.0), 0.055, 0.055, dark)
+		_limb(root, Vector3(3.4, 0.3, sd * 3.4), Vector3(-2.0, 15.4, sd * 2.0), 0.055, 0.055, dark)
+		_limb(root, Vector3(sd * 3.4, 0.3, -3.4), Vector3(sd * 2.0, 15.4, 2.0), 0.055, 0.055, dark)
+		_limb(root, Vector3(sd * 3.4, 0.3, 3.4), Vector3(sd * 2.0, 15.4, -2.0), 0.055, 0.055, dark)
+	# Tank: platform ring, drum, conical roof, finial.
+	_cyl(root, 4.3, 0.35, Vector3(0.0, 15.75, 0.0), Vector3.ZERO, dark)
+	# Collider is a box; the drum itself is the cylinder so it reads round.
+	_base_solid(root, Vector3(7.4, 6.4, 7.4), Vector3(0.0, 19.1, 0.0), "steel")
+	_cyl(root, 3.85, 6.4, Vector3(0.0, 19.1, 0.0), Vector3.ZERO, tank)
+	for by in [16.3, 22.0]:
+		_cyl(root, 3.93, 0.28, Vector3(0.0, by, 0.0), Vector3.ZERO, dark)
+	_cyl(root, 0.55, 3.2, Vector3(0.0, 23.85, 0.0), Vector3.ZERO, dark)
+	_ball(root, 0.55, Vector3(0.0, 25.5, 0.0), _mm["hazard"])
+	# Access ladder up the drum side, from the platform ring to the roof.
+	for lz in [-0.26, 0.26]:
+		_cyl(root, 0.04, 6.6, Vector3(3.98, 19.1, lz), Vector3.ZERO, _mm["metal"])
+	for ri in 16:
+		_box(root, Vector3(0.05, 0.05, 0.52), Vector3(3.98, 16.1 + float(ri) * 0.40, 0.0), _mm["metal"])
 
 
 func _base_tank(r: Node3D, pos: Vector3) -> void:
@@ -1753,13 +1903,28 @@ func _build_mission_base(r: Node3D) -> void:
 		if _yard_clear(lp3.x, lp3.z, 1.0):
 			_base_light_pole(r, lp3, 0.0 if lp3.x < 0.0 else 180.0)
 
-	# Checkpoint across the avenue at z = -408: bollards, a striped boom and a
-	# sign board - a fixed reference on the road the jeep drives through.
+	# Checkpoint across the avenue at z = -408 (reworked 2026-12-18): a real
+	# red/white striped boom on a counterweighted pivot post with a guard shack
+	# on the right, instead of one flat yellow beam floating over the road.
 	_cyl(r, 0.34, 1.05, Vector3(-5.3, 0.52, -408.0), Vector3.ZERO, _mm["concrete_dk"])
 	_cyl(r, 0.34, 1.05, Vector3(5.3, 0.52, -408.0), Vector3.ZERO, _mm["concrete_dk"])
-	_box(r, Vector3(9.6, 0.15, 0.15), Vector3(0.0, 1.02, -408.0), _mm["hazard"])
-	_box(r, Vector3(1.5, 0.55, 0.08), Vector3(0.0, 1.75, -408.0), _mm["white"], Vector3(0.0, 0.0, 0.0))
+	_box(r, Vector3(0.36, 1.30, 0.36), Vector3(5.05, 0.65, -408.0), _mm["hazard"])
+	_box(r, Vector3(0.62, 0.44, 0.30), Vector3(4.82, 0.92, -408.0), _mm["olive_dk"])
+	for bi in 5:
+		_box(r, Vector3(1.72, 0.16, 0.16), Vector3(3.60 - float(bi) * 1.74, 1.02, -408.0), _mm["red"] if (bi % 2) == 0 else _mm["white"])
+	_box(r, Vector3(0.10, 0.34, 0.10), Vector3(4.35, 1.16, -408.0), _mm["metal"])
+	_box(r, Vector3(1.5, 0.55, 0.08), Vector3(0.0, 1.75, -408.0), _mm["white"])
 	_cyl(r, 0.07, 2.1, Vector3(0.0, 1.05, -408.0), Vector3.ZERO, _mm["metal"])
+	# Guard shack beside the boom: concrete box, roof lip, window, door, lamp.
+	_base_box(r, Vector3(2.5, 2.5, 2.3), Vector3(8.3, 1.25, -405.8), _mm["concrete"], true, "rock")
+	_box(r, Vector3(3.0, 0.16, 2.8), Vector3(8.3, 2.58, -405.8), _mm["concrete_dk"])
+	_box(r, Vector3(1.55, 1.0, 0.10), Vector3(8.3, 1.65, -404.63), _mm["glass"])
+	_box(r, Vector3(0.06, 1.0, 0.04), Vector3(8.3, 1.65, -404.57), _mm["olive_dk"])
+	_box(r, Vector3(0.95, 1.95, 0.08), Vector3(7.16, 0.98, -404.68), _mm["olive_dk"])
+	_box(r, Vector3(0.18, 0.11, 0.14), Vector3(8.3, 2.70, -404.70), _mm["white"])
+
+	# Water tower: a landmark on the left of the avenue, clear of the firing lane.
+	_base_watertower(r, Vector3(-56.0, 0.0, -590.0))
 
 	# Parked jeeps beside the avenue.
 	_base_jeep(r, Vector3(6.2, 0.0, -486.0), 14.0, _mm["olive_dk"])
@@ -2900,6 +3065,10 @@ func _mission_begin() -> void:
 		player.velocity = Vector3.ZERO
 		yaw = 0.0
 		pitch = -0.10
+		if _has_dev_start:
+			player.position = Vector3(_dev_start.x, _mission_height(_dev_start.x, _dev_start.y) + 0.25, _dev_start.y)
+			yaw = deg_to_rad(_dev_start.z)
+			pitch = deg_to_rad(_dev_start.w)
 	mission_reserve = MISSION_ROUNDS - gun_mag
 	mission_kills = 0
 	mission_score = 0

@@ -113,79 +113,208 @@ func _ready() -> void:
 
 
 func _build_figure(rng: RandomNumberGenerator) -> void:
+	# Soldier rebuild (2026-12-18): capsule limbs instead of boxes, so the
+	# silhouette reads as a person at range and still holds up at 20 m. Joint
+	# nodes (_hips, _knees, _arms, _head, _upper, _rifle) keep their names and
+	# rest positions so _animate and the colliders are untouched.
 	var uniform := _mat(UNIFORMS[rng.randi() % UNIFORMS.size()], 0.95)
+	var uniform_dk := _mat(UNIFORMS[rng.randi() % UNIFORMS.size()].darkened(0.22), 0.96)
 	var vest := _mat(VEST, 0.92)
 	var helmet := _mat(HELMET, 0.80)
 	var skin := _mat(SKIN.darkened(rng.randf_range(0.0, 0.35)), 0.86)
 	var boot := _mat(BOOT, 0.90)
 	var steel := _mat(STEEL, 0.55, 0.45)
 	var pack := _mat(PACK, 0.94)
-	# Legs: hip joint -> thigh, knee joint -> shin + boot. Bending these
-	# (not sinking the figure into the ground) is what a crouch looks like.
-	for sx in [-0.12, 0.12]:
+	var pack_dk := _mat(PACK.darkened(0.14), 0.94)
+	var wood := _mat(Color(0.285, 0.190, 0.105), 0.78)
+	var dark := _mat(Color(0.045, 0.045, 0.042), 0.85)
+	var has_pack := rng.randf() < 0.75
+	var has_helmet := rng.randf() < 0.65
+	var has_wood := rng.randf() < 0.35
+	var long_gun := rng.randf() < 0.35
+	# --- Legs: hip joint -> thigh, knee joint -> shin + boot -------------------
+	for sx in [-0.115, 0.115]:
 		var hip := Node3D.new()
 		hip.position = Vector3(sx, LEG * 2.0, 0.0)
 		pivot.add_child(hip)
-		_box(hip, Vector3(0.17, LEG + 0.02, 0.20), Vector3(0.0, -LEG * 0.5, 0.0), uniform)
+		_cap(hip, 0.090, 0.47, Vector3(0.0, -0.225, 0.0), uniform)
+		# Cargo pocket on the outer thigh breaks up the tube and reads as kit.
+		_box(hip, Vector3(0.035, 0.15, 0.13), Vector3(signf(sx) * 0.095, -0.24, 0.0), uniform_dk)
 		var knee := Node3D.new()
 		knee.position = Vector3(0.0, -LEG, 0.0)
 		hip.add_child(knee)
-		_box(knee, Vector3(0.155, LEG - 0.04, 0.18), Vector3(0.0, -LEG * 0.5 + 0.03, 0.0), uniform)
-		_box(knee, Vector3(0.17, 0.08, 0.07), Vector3(0.0, -0.02, 0.10), vest)  # knee pad
-		_box(knee, Vector3(0.19, 0.12, 0.30), Vector3(0.0, -LEG + 0.04, 0.04), boot)
+		_sphere(knee, 0.078, Vector3(0.0, 0.0, 0.0), uniform)
+		_cap(knee, 0.066, 0.43, Vector3(0.0, -0.215, 0.005), uniform)
+		# Trouser blouse over the boot top.
+		_cyl_mesh(knee, 0.082, 0.088, 0.09, Vector3(0.0, -0.325, 0.005), uniform)
+		# Hardshell knee pad + two straps.
+		_box(knee, Vector3(0.135, 0.14, 0.075), Vector3(0.0, -0.015, 0.065), vest)
+		_box(knee, Vector3(0.145, 0.03, 0.135), Vector3(0.0, -0.075, 0.015), dark)
+		# Boot: upper, toe cap, sole (sole bottom at y -0.44 = ground).
+		_box(knee, Vector3(0.125, 0.14, 0.25), Vector3(0.0, -0.35, 0.035), boot)
+		_box(knee, Vector3(0.115, 0.085, 0.11), Vector3(0.0, -0.385, 0.175), boot)
+		_box(knee, Vector3(0.135, 0.035, 0.31), Vector3(0.0, -0.4225, 0.055), dark)
 		_hips.append(hip)
 		_knees.append(knee)
+	# --- Pelvis, belt, holster ------------------------------------------------
 	_upper = Node3D.new()
 	pivot.add_child(_upper)
-	# Torso, plate carrier with pouches, pack, belt.
-	_box(_upper, Vector3(0.44, 0.30, 0.24), Vector3(0.0, 0.98, 0.0), uniform)
-	_box(_upper, Vector3(0.50, 0.50, 0.26), Vector3(0.0, 1.22, 0.0), uniform)
-	_box(_upper, Vector3(0.52, 0.38, 0.30), Vector3(0.0, 1.25, 0.0), vest)
-	for px in [-0.14, 0.0, 0.14]:
-		_box(_upper, Vector3(0.11, 0.13, 0.06), Vector3(px, 1.12, 0.17), vest)
-	_box(_upper, Vector3(0.46, 0.06, 0.27), Vector3(0.0, 0.88, 0.0), vest)
-	if rng.randf() < 0.75:
-		_box(_upper, Vector3(0.34, 0.42, 0.18), Vector3(0.0, 1.22, -0.22), pack)
+	_box(_upper, Vector3(0.32, 0.20, 0.22), Vector3(0.0, 0.93, 0.0), uniform)
+	_box(_upper, Vector3(0.34, 0.065, 0.24), Vector3(0.0, 1.00, 0.0), dark)
+	_box(_upper, Vector3(0.09, 0.05, 0.03), Vector3(0.0, 1.00, 0.125), steel)  # buckle
+	# Drop-leg holster on the right thigh, dump pouch on the left hip.
+	_box(_upper, Vector3(0.075, 0.19, 0.11), Vector3(0.185, 0.86, 0.01), dark, Vector3(0.0, 0.0, -4.0))
+	_box(_upper, Vector3(0.05, 0.10, 0.045), Vector3(0.185, 0.975, 0.01), steel, Vector3(0.0, 0.0, -4.0))
+	_box(_upper, Vector3(0.11, 0.15, 0.10), Vector3(-0.185, 0.93, 0.0), pack)
+	# --- Torso: waist, chest, plate carrier -----------------------------------
+	_cyl_mesh(_upper, 0.185, 0.165, 0.24, Vector3(0.0, 1.105, 0.0), uniform)
+	_box(_upper, Vector3(0.44, 0.42, 0.25), Vector3(0.0, 1.31, 0.0), uniform)
+	# Carrier: front plate, back plate, side cummerbund.
+	_box(_upper, Vector3(0.40, 0.33, 0.075), Vector3(0.0, 1.28, 0.115), vest)
+	_box(_upper, Vector3(0.38, 0.30, 0.06), Vector3(0.0, 1.29, -0.115), vest)
+	_box(_upper, Vector3(0.47, 0.20, 0.24), Vector3(0.0, 1.16, 0.0), vest)
+	for px in [-0.135, 0.0, 0.135]:
+		_box(_upper, Vector3(0.105, 0.135, 0.065), Vector3(px, 1.155, 0.165), vest)
+		_box(_upper, Vector3(0.105, 0.045, 0.070), Vector3(px, 1.212, 0.168), dark)  # flap
+	# Shoulder straps and a radio with whip antenna on the left chest.
+	for sx in [-0.145, 0.145]:
+		_box(_upper, Vector3(0.075, 0.20, 0.30), Vector3(sx, 1.44, 0.0), vest, Vector3(0.0, 0.0, 0.0))
+	_box(_upper, Vector3(0.07, 0.14, 0.055), Vector3(-0.155, 1.36, 0.155), dark)
+	_cyl_mesh(_upper, 0.008, 0.008, 0.30, Vector3(-0.185, 1.58, 0.150), steel)
+	# Shoulder caps hide the joint where the arms meet the torso.
+	for sx in [-0.255, 0.255]:
+		_sphere(_upper, 0.090, Vector3(sx, 1.485, 0.02), uniform)
+	# Collar.
+	_cyl_mesh(_upper, 0.095, 0.110, 0.09, Vector3(0.0, 1.545, 0.0), uniform)
+	if has_pack:
+		# Rucksack with a bedroll strapped across the top.
+		_box(_upper, Vector3(0.33, 0.40, 0.19), Vector3(0.0, 1.28, -0.235), pack)
+		_box(_upper, Vector3(0.31, 0.10, 0.20), Vector3(0.0, 1.43, -0.235), pack_dk)
+		var roll := _cyl_mesh(_upper, 0.075, 0.075, 0.36, Vector3(0.0, 1.505, -0.235), pack)
+		roll.rotation_degrees = Vector3(0.0, 0.0, 90.0)
+		for sx in [-0.20, 0.20]:
+			_box(_upper, Vector3(0.11, 0.20, 0.13), Vector3(sx, 1.23, -0.21), pack)
 		if rng.randf() < 0.5:
-			# Radio whip: a thin dark line above the shoulder reads at range.
-			_box(_upper, Vector3(0.015, 0.70, 0.015), Vector3(-0.12, 1.70, -0.26), steel, Vector3(-8.0, 0.0, 0.0))
-	# Arms on shoulder joints (pose blended between carry and aim).
-	for sx in [-0.31, 0.31]:
+			_box(_upper, Vector3(0.014, 0.85, 0.014), Vector3(0.15, 1.62, -0.27), steel, Vector3(-6.0, 0.0, 0.0))
+	# --- Arms: shoulder joint -> upper arm, elbow -> forearm + glove ---------
+	for sx in [-0.315, 0.315]:
 		var sh := Node3D.new()
-		sh.position = Vector3(sx, 1.42, 0.02)
+		sh.position = Vector3(sx, 1.445, 0.02)
 		_upper.add_child(sh)
-		_box(sh, Vector3(0.14, 0.56, 0.16), Vector3(0.0, -0.27, 0.0), uniform)
-		_box(sh, Vector3(0.10, 0.11, 0.12), Vector3(0.0, -0.57, 0.0), skin)
+		_cap(sh, 0.068, 0.32, Vector3(0.0, -0.16, 0.0), uniform)
+		_box(sh, Vector3(0.085, 0.035, 0.095), Vector3(0.0, -0.05, 0.0), uniform_dk)  # sleeve pocket
+		var elbow := Node3D.new()
+		elbow.position = Vector3(0.0, -0.305, 0.0)
+		elbow.rotation_degrees = Vector3(-38.0, 0.0, 0.0)
+		sh.add_child(elbow)
+		_cap(elbow, 0.058, 0.28, Vector3(0.0, -0.13, 0.0), uniform)
+		_box(elbow, Vector3(0.080, 0.055, 0.080), Vector3(0.0, -0.245, 0.0), dark)  # cuff
+		_box(elbow, Vector3(0.07, 0.11, 0.10), Vector3(0.0, -0.315, 0.01), dark)  # glove
 		_arms.append(sh)
-	# Head on its own joint so it can turn while scanning.
+	# --- Head: neck, skull, jaw, face, ears, chin strap ------------------------
 	_head = Node3D.new()
 	_head.position = Vector3(0.0, 1.47, 0.0)
 	_upper.add_child(_head)
-	_box(_head, Vector3(0.12, 0.10, 0.12), Vector3(0.0, 0.02, 0.0), skin)
-	_ball(_head, 0.115, Vector3(0.0, 0.14, 0.01), skin)
-	if rng.randf() < 0.7:
-		var helm := _ball(_head, 0.135, Vector3(0.0, 0.185, -0.005), helmet)
-		helm.scale = Vector3(1.04, 0.78, 1.06)
-		_box(_head, Vector3(0.20, 0.035, 0.04), Vector3(0.0, 0.20, 0.12), steel)  # goggles
+	_cyl_mesh(_head, 0.052, 0.060, 0.14, Vector3(0.0, 0.035, 0.0), skin)
+	_cyl_mesh(_head, 0.062, 0.070, 0.035, Vector3(0.0, 0.0, 0.0), uniform_dk)  # collar of the balaclava
+	var skull := _ball(_head, 0.102, Vector3(0.0, 0.150, 0.010), skin)
+	skull.scale = Vector3(0.93, 1.08, 1.02)
+	_box(_head, Vector3(0.115, 0.075, 0.105), Vector3(0.0, 0.098, 0.030), skin)  # jaw
+	_box(_head, Vector3(0.026, 0.040, 0.030), Vector3(0.0, 0.140, 0.112), skin)  # nose
+	_box(_head, Vector3(0.100, 0.018, 0.020), Vector3(0.0, 0.166, 0.100), dark)  # brow / eyes shadow
+	for sx in [-0.093, 0.093]:
+		_sphere(_head, 0.024, Vector3(sx, 0.140, 0.0), skin)
+		_box(_head, Vector3(0.010, 0.075, 0.020), Vector3(sx * 0.97, 0.115, 0.030), dark)  # chin strap
+	if has_helmet:
+		var helm := _ball(_head, 0.132, Vector3(0.0, 0.180, -0.002), helmet)
+		helm.scale = Vector3(1.05, 0.80, 1.10)
+		# Helmet cover band, front rim, NVG shroud and side rail.
+		_cyl_mesh(_head, 0.130, 0.134, 0.030, Vector3(0.0, 0.160, -0.002), dark)
+		_box(_head, Vector3(0.20, 0.028, 0.055), Vector3(0.0, 0.198, 0.118), helmet, Vector3(-18.0, 0.0, 0.0))
+		_box(_head, Vector3(0.048, 0.045, 0.030), Vector3(0.0, 0.228, 0.105), dark)
+		_box(_head, Vector3(0.014, 0.040, 0.140), Vector3(0.120, 0.175, 0.0), dark)
+		_box(_head, Vector3(0.014, 0.040, 0.140), Vector3(-0.120, 0.175, 0.0), dark)
+		_box(_head, Vector3(0.175, 0.030, 0.030), Vector3(0.0, 0.205, 0.128), steel)  # goggles
 	else:
-		# Boonie hat: crown + wide brim, a different silhouette at range.
-		var crown := _ball(_head, 0.125, Vector3(0.0, 0.20, 0.0), uniform)
-		crown.scale = Vector3(1.0, 0.62, 1.0)
-		var brim := CylinderMesh.new()
-		brim.top_radius = 0.20
-		brim.bottom_radius = 0.20
-		brim.height = 0.02
-		var bm := MeshInstance3D.new()
-		bm.mesh = brim
-		bm.material_override = uniform
-		bm.position = Vector3(0.0, 0.18, 0.0)
-		_head.add_child(bm)
-	# Rifle on its own node: body, magazine, optic.
+		var r2 := rng.randf()
+		if r2 < 0.62:
+			# Boonie hat: crown + wide brim.
+			_cyl_mesh(_head, 0.088, 0.128, 0.11, Vector3(0.0, 0.226, 0.0), uniform)
+			_cyl_mesh(_head, 0.200, 0.205, 0.020, Vector3(0.0, 0.174, 0.0), uniform_dk)
+			_box(_head, Vector3(0.015, 0.022, 0.19), Vector3(0.0, 0.200, 0.20), uniform, Vector3(12.0, 0.0, 0.0))
+		else:
+			# Watch cap with a rolled cuff.
+			var cap := _ball(_head, 0.114, Vector3(0.0, 0.195, 0.002), dark)
+			cap.scale = Vector3(1.0, 0.78, 1.0)
+			_cyl_mesh(_head, 0.110, 0.114, 0.055, Vector3(0.0, 0.168, 0.002), dark)
+	# --- Rifle: stock, receiver, handguard, barrel, mag, optic ----------------
 	_rifle = Node3D.new()
 	_upper.add_child(_rifle)
-	_box(_rifle, Vector3(0.05, 0.075, 0.95), Vector3.ZERO, steel)
-	_box(_rifle, Vector3(0.04, 0.16, 0.06), Vector3(0.0, -0.10, 0.08), steel)
-	_box(_rifle, Vector3(0.04, 0.05, 0.16), Vector3(0.0, 0.06, -0.02), steel)
+	var stock_mat: Material = wood if has_wood else dark
+	var guard_mat: Material = wood if has_wood else dark
+	_box(_rifle, Vector3(0.052, 0.085, 0.33), Vector3(0.0, 0.0, 0.03), steel)
+	_box(_rifle, Vector3(0.048, 0.105, 0.30), Vector3(0.0, -0.020, 0.34), stock_mat)
+	_box(_rifle, Vector3(0.052, 0.125, 0.030), Vector3(0.0, -0.030, 0.495), dark)
+	_box(_rifle, Vector3(0.042, 0.115, 0.060), Vector3(0.0, -0.090, 0.145), stock_mat, Vector3(14.0, 0.0, 0.0))
+	var hg := _cyl_mesh(_rifle, 0.033, 0.036, 0.30, Vector3(0.0, 0.004, -0.285), guard_mat)
+	hg.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	var blen := 0.46 if long_gun else 0.34
+	var brl := _cyl_mesh(_rifle, 0.013, 0.015, blen, Vector3(0.0, 0.008, -0.43 - blen * 0.5), steel)
+	brl.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	_box(_rifle, Vector3(0.036, 0.036, 0.070), Vector3(0.0, 0.008, -0.45 - blen), steel)
+	# Magazine: box cants forward under the receiver.
+	_box(_rifle, Vector3(0.034, 0.17, 0.075), Vector3(0.0, -0.120, -0.010), dark, Vector3(-10.0, 0.0, 0.0))
+	# Optic: tube on two rings, plus adjustment turrets.
+	var tube := _cyl_mesh(_rifle, 0.028, 0.030 if long_gun else 0.028, 0.24, Vector3(0.0, 0.082, -0.050), steel)
+	tube.rotation_degrees = Vector3(90.0, 0.0, 0.0)
+	for oz in [-0.145, 0.035]:
+		_box(_rifle, Vector3(0.036, 0.050, 0.030), Vector3(0.0, 0.058, oz), dark)
+	_cyl_mesh(_rifle, 0.012, 0.012, 0.035, Vector3(0.0, 0.108, -0.050), dark)
+	# Sling: a dark strap looped under the handguard.
+	_box(_rifle, Vector3(0.014, 0.014, 0.62), Vector3(0.028, -0.060, 0.02), dark, Vector3(8.0, 0.0, 6.0))
+
+
+func _sphere(parent: Node, radius: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	# Lower-poly ball for joints and shoulder caps (the heads keep _ball).
+	var mesh := SphereMesh.new()
+	mesh.radius = radius
+	mesh.height = radius * 2.0
+	mesh.radial_segments = 10
+	mesh.rings = 6
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _cap(parent: Node, radius: float, height: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mesh := CapsuleMesh.new()
+	mesh.radius = radius
+	mesh.height = maxf(height, radius * 2.02)
+	mesh.radial_segments = 12
+	mesh.rings = 4
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+func _cyl_mesh(parent: Node, r_top: float, r_bot: float, height: float, pos: Vector3, mat: Material) -> MeshInstance3D:
+	var mesh := CylinderMesh.new()
+	mesh.top_radius = r_top
+	mesh.bottom_radius = r_bot
+	mesh.height = height
+	mesh.radial_segments = 12
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
 
 
 func _mat(color: Color, roughness: float = 0.92, metallic: float = 0.0) -> StandardMaterial3D:
