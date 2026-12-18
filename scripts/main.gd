@@ -14,6 +14,8 @@ const EnemyScript := preload("res://scripts/enemy.gd")
 const Shaders := preload("res://scripts/shaders.gd")
 const Fx := preload("res://scripts/fx.gd")
 const Selftest := preload("res://scripts/selftest.gd")
+const Loadout := preload("res://scripts/loadout.gd")
+const GunSkin := preload("res://scripts/gun_skin.gd")
 
 
 const TARGET_DISTS := [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0]
@@ -77,6 +79,22 @@ var wind := Vector3(Wind.BASE_SPEED, 0.0, 0.0)
 var _wind_time := 0.0
 var zero_range := 200.0
 var ammo := MAG_SIZE
+# Active loadout (see loadout.gd). Defaults reproduce the frozen baseline.
+var gun_index := 0
+var ammo_index := 0
+var supp_on := false
+var gun_def: Dictionary = {}
+var ammo_def: Dictionary = {}
+var gun_mag := MAG_SIZE
+var gun_bolt_time := BOLT_TIME
+var gun_reload_time := RELOAD_TIME
+var gun_power := 1
+var gun_speed := 820.0
+var gun_drag := 0.0011
+var gun_muzzle := Vector3(0.0, -0.082, -1.20)
+var gun_skin: Node3D
+var suppressor: Node3D
+var mat_supp: Material
 var bolt_timer := 0.0
 var reload_timer := 0.0
 var reload_pending := false
@@ -90,6 +108,7 @@ var scope_tight := false
 var _was_captured := false
 var _bolt_sfx_done := false
 var sfx_shot: AudioStreamPlayer
+var sfx_supp: AudioStreamPlayer
 var sfx_enemy_shot: AudioStreamPlayer
 var sfx_bolt: AudioStreamPlayer
 var sfx_reload: AudioStreamPlayer
@@ -273,6 +292,7 @@ func _ready() -> void:
 	if not test_mode:
 		_setup_audio()
 		_setup_menu()
+	_loadout_apply(true)
 	if test_mode:
 		bullet_cam = false
 		Wind.scale = 1.0
@@ -2288,6 +2308,11 @@ func _spawn_player() -> void:
 	for mi in viewmodel.get_children():
 		if mi is MeshInstance3D:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# Imported GLB guns hide every procedural rifle part and keep only the
+	# right hand, so _show_gun() swaps visibility instead of rebuilding.
+	for mi in viewmodel.get_children():
+		if mi != hand_r_root and mi != flash_root and mi != flash_light:
+			mi.set_meta("proc_only", true)
 
 
 func _setup_hud() -> void:
@@ -2324,9 +2349,110 @@ func _apply_menu_settings() -> void:
 	sens_scale = menu.sens_scale()
 
 
-func _on_menu_setting_changed(_key: String, _value) -> void:
+func _on_menu_setting_changed(key: String, _value) -> void:
 	_apply_menu_settings()
+	if key == "gun" or key == "ammo" or key == "supp":
+		_loadout_changed()
+		return
 	_update_hud()
+
+
+## Push a menu loadout choice (rifle / ammo / suppressor) into the live gun:
+## cancels any cycle in flight and refills so the new capacity takes effect.
+## Mid-mission it must NOT refill: toggling the suppressor used to hand out a
+## free full magazine and bypass the MISSION_ROUNDS cap; it only clamps ammo to
+## the new capacity instead, and the rifle itself is locked for the mission.
+func _loadout_changed() -> void:
+	bolt_timer = 0.0
+	reload_timer = 0.0
+	reload_pending = false
+	_loadout_apply(true)
+	if mission_active:
+		ammo = mini(ammo, gun_mag)
+	else:
+		ammo = gun_mag
+	last_report = "LOADOUT  |  %s  |  %s%s  |  %d m/s" % [
+		str(gun_def["name"]), str(ammo_def["name"]),
+		"  |  SUPPRESSOR" if supp_on else "", int(round(gun_speed)),
+	]
+	_update_hud()
+
+
+func _select_gun(idx: int) -> void:
+	if idx == gun_index or idx >= Loadout.GUNS.size():
+		return
+	if mission_active:
+		# The mission's spare-round pool is set from the entry rifle's magazine,
+		# so swapping rifles mid-mission would silently change the round budget.
+		last_report = "RIFLE LOCKED  |  %s selected for this mission" % str(gun_def["name"])
+		_update_hud()
+		return
+	gun_index = idx
+	_swap_loadout()
+
+
+func _select_ammo(idx: int) -> void:
+	ammo_index = posmod(idx, Loadout.AMMOS.size())
+	_swap_loadout()
+
+
+func _select_supp(on: bool) -> void:
+	supp_on = on
+	_swap_loadout()
+
+
+func _swap_loadout() -> void:
+	if menu != null:
+		menu.set_loadout(gun_index, ammo_index, supp_on)
+	_loadout_changed()
+
+
+## Resolve the active gun + ammunition into the runtime numbers the firing
+## path reads, and swap the viewmodel between the procedural Kestrel, an
+## imported GLB rifle, and the optional suppressor can on the muzzle.
+func _loadout_apply(sync_from_menu: bool) -> void:
+	if sync_from_menu and menu != null:
+		gun_index = posmod(int(menu.values.get("gun", 0)), Loadout.GUNS.size())
+		ammo_index = posmod(int(menu.values.get("ammo", 0)), Loadout.AMMOS.size())
+		supp_on = bool(menu.values.get("supp", false))
+	gun_def = Loadout.gun(gun_index)
+	ammo_def = Loadout.ammo(ammo_index)
+	gun_mag = int(gun_def["mag"])
+	gun_bolt_time = float(gun_def["bolt"])
+	gun_reload_time = float(gun_def["reload"])
+	gun_power = Loadout.power(gun_def, ammo_def)
+	gun_speed = Loadout.speed(gun_def, ammo_def)
+	gun_drag = Loadout.drag_k(gun_def, ammo_def)
+	gun_muzzle = Vector3(0.0, float(gun_def["my"]), float(gun_def["mz"]))
+	zero_cache.clear()
+	if viewmodel != null:
+		var proc: bool = str(gun_def["model"]) == ""
+		for c in viewmodel.get_children():
+			if c.has_meta("proc_only"):
+				c.visible = proc
+		if gun_skin == null:
+			gun_skin = GunSkin.new()
+			gun_skin.name = "GunSkin"
+			viewmodel.add_child(gun_skin)
+		gun_skin.visible = not proc
+		if not proc:
+			gun_skin.build(str(gun_def["model"]), float(gun_def["len"]), Vector3(0.0, float(gun_def["cy"]), float(gun_def["cz"])))
+		if suppressor == null:
+			suppressor = Node3D.new()
+			suppressor.name = "Suppressor"
+			viewmodel.add_child(suppressor)
+			# Matte near-black, low metallic: metal 0.35 read as a white
+			# highlight on the bright sky env (01:05 screenshot).
+			mat_supp = _mat(Color(0.03, 0.032, 0.036), 0.9, 0.08)
+			# Cylinder axis is Y; X 90 deg lays it along the barrel (-Z).
+			var can := _cyl(suppressor, 0.034, 0.30, Vector3.ZERO, Vector3(90.0, 0.0, 0.0), mat_supp)
+			can.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		suppressor.visible = supp_on
+		suppressor.position = gun_muzzle + Vector3(0.0, 0.0, -0.13)
+		if flash_root != null:
+			flash_root.position = gun_muzzle
+		if flash_light != null:
+			flash_light.position = gun_muzzle + Vector3(0.0, 0.0, -0.06)
 
 
 func _open_main_menu() -> void:
@@ -2518,7 +2644,7 @@ func _mission_begin() -> void:
 		player.velocity = Vector3.ZERO
 		yaw = 0.0
 		pitch = -0.10
-	mission_reserve = MISSION_ROUNDS - MAG_SIZE
+	mission_reserve = MISSION_ROUNDS - gun_mag
 	mission_kills = 0
 	mission_score = 0
 	mission_misses = 0
@@ -2569,7 +2695,8 @@ func _mission_hit(col, pos: Vector3, shot_time: float, drop_cm: float, drift_cm:
 		_shot_close_call = false
 		en.flinch_t = 0.0
 		_shot_close_set.clear()
-	var res: Dictionary = en.hit(zone)
+	# Power 2 (BRUIN .50 or HOLLOW POINT) drops a hostile with a body hit.
+	var res: Dictionary = en.hit(zone, gun_power)
 	var killed := bool(res.get("killed", false))
 	var pts := int(res.get("points", 0))
 	mission_score += pts
@@ -2668,6 +2795,10 @@ func _grab_mouse() -> void:
 
 func _setup_audio() -> void:
 	sfx_shot = _audio_player("res://assets/audio/sniper_shot.wav", -1.0)
+	# Suppressed / subsonic report: the shot recording low-passed at 700 Hz and
+	# trimmed 9 dB (assets/audio/shot_suppressed.wav), its own player so it
+	# never cuts the full-power shot.
+	sfx_supp = _audio_player("res://assets/audio/shot_suppressed.wav", -1.0)
 	# Return fire from the compound: same rifle recording, pitched down to 0.80
 	# and trimmed 12 dB so it reads as a shot 380-625 m away (a low-pass would
 	# need a bus; the pitch drop and the 12 dB cut carry the distance). It has
@@ -2793,7 +2924,7 @@ func _process(delta: float) -> void:
 			bolt_timer = max(0.0, bolt_timer - delta)
 		# Start the bolt clip as soon as the animation leaves its start (0.02 s),
 		# not 0.30 s in: the clip's lift click is timed to the visual lift.
-		if not test_mode and sfx_bolt != null and not _bolt_sfx_done and bolt_timer <= BOLT_TIME - 0.02:
+		if not test_mode and sfx_bolt != null and not _bolt_sfx_done and bolt_timer <= gun_bolt_time - 0.02:
 			_bolt_sfx_done = true
 			# +-3% pitch per cycle: the single real recording plays after every
 			# shot, and an identical sample each time starts to read as a loop.
@@ -2806,8 +2937,8 @@ func _process(delta: float) -> void:
 			if mission_active and _reload_take > 0:
 				mission_reserve = maxi(0, mission_reserve - _reload_take)
 			_reload_take = 0
-			ammo = MAG_SIZE
-			last_report = "RELOADED  |  %d rounds" % MAG_SIZE
+			ammo = gun_mag
+			last_report = "RELOADED  |  %d rounds" % gun_mag
 			# If the player is still holding RMB, bring the optic back up.
 			if not test_mode and Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
 				aiming = true
@@ -2998,6 +3129,14 @@ func _unhandled_input(event: InputEvent) -> void:
 			_update_hud()
 		elif event.physical_keycode == KEY_SPACE:
 			fire()
+		elif event.physical_keycode >= KEY_1 and event.physical_keycode <= KEY_5:
+			# 1-5 pick the rifle in place; C cycles the ammunition, X toggles
+			# the suppressor. The menu records the choice so it persists.
+			_select_gun(event.physical_keycode - KEY_1)
+		elif event.physical_keycode == KEY_C:
+			_select_ammo(ammo_index + 1)
+		elif event.physical_keycode == KEY_X:
+			_select_supp(not supp_on)
 
 
 func _update_bullet_cam(delta: float) -> void:
@@ -3060,7 +3199,7 @@ func _update_rangefinder() -> void:
 
 func _zero_angle(range_m: float) -> float:
 	if not zero_cache.has(range_m):
-		zero_cache[range_m] = Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, range_m)
+		zero_cache[range_m] = Ballistics.zero_angle(gun_speed, range_m, Vector3.ZERO, gun_drag)
 	return zero_cache[range_m]
 
 
@@ -3083,7 +3222,7 @@ func fire() -> void:
 		_update_hud()
 		return
 	ammo -= 1
-	bolt_timer = BOLT_TIME
+	bolt_timer = gun_bolt_time
 	_eject_done = false
 	_recoil_age = 0.0
 	_flash_t = 0.06
@@ -3096,25 +3235,31 @@ func fire() -> void:
 		_mission_shot_pending = true
 		mission_shots += 1
 	if not test_mode:
-		if sfx_shot != null:
+		# Suppressed or subsonic rounds use the muffled report; semi-auto guns
+		# cycle without the bolt clip.
+		if supp_on or bool(ammo_def["dry"]):
+			if sfx_supp != null:
+				sfx_supp.play()
+		elif sfx_shot != null:
 			sfx_shot.play()
-		_bolt_sfx_done = false
+		_bolt_sfx_done = bool(gun_def["auto"])
 		if flash_root != null:
 			flash_root.rotation.z = randf_range(0.0, TAU)
 			flash_root.scale = Vector3.ONE * randf_range(0.88, 1.15)
-			flash_root.visible = true
+			flash_root.visible = not supp_on
 	var fwd := -cam.global_transform.basis.z
 	var up := cam.global_transform.basis.y
 	var ang := _zero_angle(zero_range)
 	var dir := (fwd * cos(ang) + up * sin(ang)).normalized()
 	var origin := cam.global_position + fwd * 0.05
 	if not test_mode and not aiming and viewmodel != null:
-		var mz: Vector3 = viewmodel.global_transform * Vector3(0.0, -0.082, -1.20)
+		var mz: Vector3 = viewmodel.global_transform * gun_muzzle
 		Fx.muzzle_smoke(self, mz, fwd, up, cam.global_transform.basis.x)
 	var b := BulletScript.new()
 	add_child(b)
 	# Snapshot the wind clock at firing; test_mode keeps the fixed-wind path.
-	b.setup(origin, dir, Ballistics.MUZZLE_SPEED, wind, -1.0 if test_mode else _wind_time)
+	b.setup(origin, dir, gun_speed, wind, -1.0 if test_mode else _wind_time, gun_drag)
+	b.max_life = float(ammo_def["life"])
 	b.struck.connect(_on_bullet_struck.bind(b))
 	b.expired.connect(_on_bullet_expired.bind(b))
 	# Near-miss watch: the bullet measures its own sub-step segments against
@@ -3135,12 +3280,12 @@ func fire() -> void:
 		# Delay the cut so the first-person flash and kick are visible; the
 		# switch happens in _process after 190 ms.
 		_bullet_cam_delay_until = Time.get_ticks_msec() + 190
-	last_report = "ROUND AWAY  |  ZERO %d m  |  WIND %.1f m/s" % [int(zero_range), wind.length()]
+	last_report = "ROUND AWAY  |  %s  %s  |  ZERO %d m  |  WIND %.1f m/s" % [str(gun_def["name"]), str(ammo_def["name"]), int(zero_range), wind.length()]
 	_update_hud()
 
 
 func reload() -> void:
-	if ammo >= MAG_SIZE or reload_timer > 0.0:
+	if ammo >= gun_mag or reload_timer > 0.0:
 		return
 	if mission_active:
 		if mission_reserve <= 0:
@@ -3148,10 +3293,10 @@ func reload() -> void:
 			_update_hud()
 			return
 		# Only the rounds actually needed are drawn from the reserve.
-		_reload_take = mini(mission_reserve, MAG_SIZE - ammo)
+		_reload_take = mini(mission_reserve, gun_mag - ammo)
 	reload_pending = true
-	reload_timer = RELOAD_TIME
-	bolt_timer = max(bolt_timer, RELOAD_TIME)
+	reload_timer = gun_reload_time
+	bolt_timer = max(bolt_timer, gun_reload_time)
 	_bolt_sfx_done = true
 	_bolt_wait_cam = false
 	_eject_done = true
@@ -3161,7 +3306,7 @@ func reload() -> void:
 	if not test_mode and sfx_reload != null:
 		sfx_reload.pitch_scale = 0.96 + randf() * 0.08
 		sfx_reload.play()
-	last_report = "RELOADING  |  %d rounds" % MAG_SIZE
+	last_report = "RELOADING  |  %d rounds" % gun_mag
 	_update_hud()
 
 
@@ -3207,7 +3352,7 @@ func _vm_update(delta: float) -> void:
 	var bolt_lift := 0.0
 	var bolt_pull := 0.0
 	if reload_timer > 0.0:
-		var ru: float = clampf(1.0 - reload_timer / RELOAD_TIME, 0.0, 1.0)
+		var ru: float = clampf(1.0 - reload_timer / gun_reload_time, 0.0, 1.0)
 		# Mag drop / off-screen beat / fresh mag up / seat / hand back to grip.
 		var drop := _sstep((ru - 0.09) / 0.20)
 		var rise := _sstep((ru - 0.48) / 0.20)
@@ -3237,7 +3382,7 @@ func _vm_update(delta: float) -> void:
 		vm_rot += Vector3(deg_to_rad(-5.0) * work, 0.0, deg_to_rad(14.0) * work)
 	else:
 		if bolt_timer > 0.0:
-			var bu: float = clampf(1.0 - bolt_timer / BOLT_TIME, 0.0, 1.0)
+			var bu: float = clampf(1.0 - bolt_timer / gun_bolt_time, 0.0, 1.0)
 			bolt_lift = _sstep((bu - 0.01) / 0.14) * (1.0 - _sstep((bu - 0.78) / 0.13))
 			bolt_pull = _sstep((bu - 0.15) / 0.24) * (1.0 - _sstep((bu - 0.50) / 0.24))
 			# Eject the spent case as the bolt reaches the back of its travel.
@@ -3559,12 +3704,13 @@ func _update_hud() -> void:
 	var gust := wind.length() - Wind.BASE_SPEED * Wind.scale
 	var trend := "STEADY" if test_mode else Wind.trend_at(_wind_time)
 	var zoom_txt := "TIGHT" if scope_tight else "WIDE "
-	var ammo_txt := "%d / %d" % [ammo, MAG_SIZE]
+	var ammo_txt := "%d / %d" % [ammo, gun_mag]
 	if mission_active:
 		ammo_txt += "  (+%d spare)" % mission_reserve
 	# Crosswind on its own line: one merged WIND line ran into the centre banner.
-	hud.info_label.text = "ZERO   %d m\nWIND   %.1f m/s %s  %s %+.1f\nCROSS  %+.1f m/s\nZOOM   %s [Q/E]\nAMMO   %s\nBULLET FOLLOW  %s [B]" % [
-		int(zero_range), wind.length(), wind_dir, trend, gust, wind.x,
+	hud.info_label.text = "GUN    %s  %s%s\nZERO   %d m\nWIND   %.1f m/s %s  %s %+.1f\nCROSS  %+.1f m/s\nZOOM   %s [Q/E]\nAMMO   %s\nBULLET FOLLOW  %s [B]" % [
+		str(gun_def.get("name", "")), str(ammo_def.get("name", "")),
+		" +SUPP" if supp_on else "", int(zero_range), wind.length(), wind_dir, trend, gust, wind.x,
 		zoom_txt, ammo_txt, "ON" if bullet_cam else "OFF",
 	]
 	hud.set_bullet_cam(bullet_cam)
@@ -3625,7 +3771,7 @@ func reset_range(keep_course: bool = false) -> void:
 	shots_fired = 0
 	shots_hit = 0
 	last_report = "RANGE RESET  |  targets up"
-	ammo = MAG_SIZE
+	ammo = gun_mag
 	bolt_timer = 0.0
 	reload_timer = 0.0
 	reload_pending = false

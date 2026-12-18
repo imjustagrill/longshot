@@ -19,6 +19,7 @@ New contributors: see [docs/DEVELOPER.md](docs/DEVELOPER.md) for the file map, f
 - [Play (web build)](#play-web-build)
 - [Controls](#controls)
 - [Ballistics model](#ballistics-model)
+- [Loadout: rifles, ammunition and suppressor](#loadout-rifles-ammunition-and-suppressor)
 - [Project layout](#project-layout)
 - [Headless self-test (verified with Godot 4.8)](#headless-self-test-verified-with-godot-48)
 - [Web export](#web-export)
@@ -52,7 +53,9 @@ The same path is available through the existing Cloudflare tunnel.
 | `Shift` (hold) | Steady the scope sway |
 | `Shift` (hold, climb phase) | Run up the rear flank (5.4 m/s) |
 | Mouse wheel | Zero the scope: 100, 200, ..., 800 m |
-| `R` | Reload (5-round magazine) |
+| `R` | Reload (current magazine: 5 rounds, 10 on the JACKAL 6.5) |
+| `1` – `5` | Select rifle: Kestrel, Badger, Bruin, Jackal, Trapper |
+| `C` / `X` | Cycle ammunition (MATCH / SUBSONIC / HOLLOW POINT) / toggle the suppressor |
 | `B`, or the **BULLET FOLLOW** button | Toggle bullet-follow slow motion (click the button when the mouse is free; `B` works while captured) |
 | `Esc` / **PAUSE / MENU** | Pause menu (also releases the scope and the mouse) |
 | `T` | Reset targets, magazine and tally |
@@ -86,6 +89,42 @@ range. Beyond that range, hold over with the reticle's vertical mil dots
 (1 mil = 6.65 px at 6.2 deg / 720p; 12 mil below centre, 5 mil each side).
 An 800 m shot zeroed at 200 m needs 9.81 mil, so the 12 mil of holdover covers
 every zero setting.
+
+## Loadout: rifles, ammunition and suppressor
+
+`scripts/loadout.gd` holds the `GUNS` and `AMMOS` tables shared by `main.gd`,
+`menu.gd` and `selftest.gd`. The **KESTREL .308 + MATCH** default keeps the
+frozen 820 m/s muzzle speed and `k = 0.0011` drag above, so the approved
+zero/drop/drift table stays reproducible.
+
+| Rifle | Muzzle | Magazine | Notes |
+| --- | --- | --- | --- |
+| KESTREL .308 | 820 m/s | 5 | bolt-action baseline, procedural viewmodel |
+| BADGER .243 | 940 m/s | 5 | bolt-action, flattest trajectory |
+| BRUIN .50 | 850 m/s | 5 | anti-materiel, power 2: body hits kill outright |
+| JACKAL 6.5 | 800 m/s | 10 | semi-auto (0.38 s cycle) |
+| TRAPPER .30 | 720 m/s | 5 | classic, most drop and wind drift |
+
+Each rifle also sets its own drag coefficient (0.0010–0.0013), bolt cycle and
+reload time; the Badger, Bruin, Jackal and Trapper use third-party GLB models
+in `assets/guns/` (3dassets.dev Mega Weapon Pack, CC0 1.0 — see Credits), fitted
+by `scripts/gun_skin.gd`.
+
+Ammunition:
+
+| Ammo | Muzzle speed | Drag | Power | Notes |
+| --- | --- | --- | --- | --- |
+| MATCH | gun muzzle x1.0 | x1.0 | 1 | baseline load |
+| SUBSONIC | fixed 320 m/s on every rifle | x1.8 | 1 | muffled report, no sonic crack |
+| HOLLOW POINT | gun muzzle x0.92 | x1.5 | +1 | Bruin .50 + HP is the only one-shot body loadout |
+
+Power resolves to `max(1, gun power + ammo power - 1)`. The **SUPPRESSOR**
+(`X`) fits a can on the muzzle, hides the muzzle flash and swaps the shot for
+the muffled `assets/audio/shot_suppressed.wav`; it does not change ballistics.
+Subsonic rounds use the muffled report with or without the can. Keys `1`–`5`
+pick a rifle, `C` cycles ammunition, `X` toggles the suppressor; the boot
+screen's LOADOUT strip does the same and the choice persists in
+`user://longshot.cfg`. The HUD shows it on the `GUN` info line.
 
 ## Project layout
 
@@ -160,6 +199,19 @@ expected to be skipped). The Web preset still exports cleanly and the headless
 | --- | --- | --- | --- |
 | `bolt_cycle.wav` — *Mosin Nagant Bolt Action Cycle* | <https://freesound.org/people/Zott820/sounds/370345/> (Freesound 370345) | Zott820 | CC0 / public domain |
 | `reload_cycle.wav` — *Bolt Action Rifle Reload* | <https://freesound.org/people/AugustSandberg/sounds/508747/> (Freesound 508747) | AugustSandberg | CC0 / public domain |
+
+### Gun models
+
+The Badger, Bruin, Jackal and Trapper viewmodels are four GLB models
+(`wood_sniper.glb`, `anti_materiel.glb`, `dmr_semi_auto.glb`, `wood_stock.glb`)
+from the **Mega Weapon Pack** on <https://3dassets.dev/packs/mega-weapon-pack>
+(asset ids 33450, 33453, 33331, 33322), released **CC0 1.0 Universal**
+(<https://3dassets.dev/license>: "every asset here is released under CC0 1.0
+Universal... No payment, permission request or attribution is required"),
+retrieved 2026-12-18. The asset metadata marks them as AI-generated, so a
+Steam AI-content disclosure applies. The Kestrel .308 keeps its procedural
+viewmodel. The suppressed shot sound `shot_suppressed.wav` is derived from the
+existing `sniper_shot.wav` recording above.
 
 Both recordings are used under CC0 / public domain; CC0 does not require
 attribution legally, but credit is given here and is required in a shipped

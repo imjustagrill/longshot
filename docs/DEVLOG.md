@@ -539,3 +539,30 @@ every round drifted right and the HUD arrow never changed. Playtest report:
   Windsocks yaw with `-heading_at(t)` so they swing left/right/downrange.
 * Self-test now asserts the crosswind reaches both signs and the head/tail
   component reaches both signs over 80 s; gust-range floor eased 2.0 -> 1.9 m/s.
+
+## Loadout: rifles, ammunition and suppressor (2026-12-18)
+
+`scripts/loadout.gd` is a new shared table (preloaded by `main.gd`, `menu.gd`
+and `selftest.gd`). Five rifles: KESTREL .308 (820 m/s, 5 rounds, 1.15 s bolt,
+2.0 s reload), BADGER .243 (940 m/s, 5), BRUIN .50 (850 m/s, 5, power 2),
+JACKAL 6.5 (800 m/s, 10, semi-auto 0.38 s cycle) and TRAPPER .30 (720 m/s, 5);
+each carries its own drag coefficient (0.0010-0.0013) and magazine. Three
+ammunition types: MATCH (x1.0 speed / drag), SUBSONIC (fixed 320 m/s on every
+rifle, drag x1.8, 9 s flight life, muffled report) and HOLLOW POINT
+(speed x0.92, drag x1.5, power +1, 5 s life); power is
+`max(1, gun power + ammo power - 1)`, so BRUIN .50 + HOLLOW POINT is the only
+one-shot body loadout. The **KESTREL .308 + MATCH** default still resolves to
+820 m/s and drag 0.0011, keeping the frozen physics and the approved zero table
+intact (asserted in the self-test's new loadout block).
+
+`main.gd` applies the selection in `_loadout_apply` / `_loadout_changed`
+(`1`-`5` pick a rifle, `C` cycles ammo, `X` toggles the suppressor; a change
+cancels any cycle in flight and refills the magazine). `gun_muzzle` drives flash,
+smoke and the suppressor can position. The suppressor cylinder sits on the
+muzzle, hides the muzzle flash and plays `assets/audio/shot_suppressed.wav`;
+subsonic ammo also uses that report, with or without the can. `gun_skin.gd`
+fits the imported GLB rifles (third-party GLB models, licence check pending -
+the Kestrel keeps its procedural viewmodel). `menu.gd` gained a LOADOUT strip
+(rifle / ammo / suppressor buttons plus an info line, persisted in
+`user://longshot.cfg`), `hud.gd` a `GUN` line, and `selftest.gd` a loadout
+block.

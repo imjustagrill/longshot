@@ -1,0 +1,73 @@
+extends RefCounted
+
+## Gun and ammunition tables shared by the main scene, the menu and the
+## self-test. The Kestrel .308 carries the frozen baseline numbers
+## (820 m/s, DRAG_K 0.0011, 5 rounds, 1.15 s bolt, 2.0 s reload), so the
+## approved zero/drop/drift table stays reproducible.
+
+const GUNS := [
+	{
+		"id": "kestrel", "name": "KESTREL .308", "muzzle": 820.0, "drag_k": 0.0011,
+		"mag": 5, "bolt": 1.15, "reload": 2.0, "power": 1, "auto": false,
+		"model": "", "len": 0.0, "cy": 0.0, "cz": 0.0, "my": -0.082, "mz": -1.20,
+		"note": "820 m/s bolt-action baseline",
+	},
+	{
+		"id": "badger", "name": "BADGER .243", "muzzle": 940.0, "drag_k": 0.0010,
+		"mag": 5, "bolt": 1.05, "reload": 2.1, "power": 1, "auto": false,
+		"model": "res://assets/guns/wood_sniper.glb", "len": 1.34, "cy": -0.088, "cz": -0.14, "my": -0.088, "mz": -0.81,
+		"note": "940 m/s bolt-action, flattest trajectory",
+	},
+	{
+		"id": "bruin", "name": "BRUIN .50", "muzzle": 850.0, "drag_k": 0.0012,
+		"mag": 5, "bolt": 1.60, "reload": 2.7, "power": 2, "auto": false,
+		"model": "res://assets/guns/anti_materiel.glb", "len": 1.56, "cy": -0.100, "cz": -0.16, "my": -0.100, "mz": -0.94,
+		"note": "850 m/s anti-materiel, body hits kill outright",
+	},
+	{
+		"id": "jackal", "name": "JACKAL 6.5", "muzzle": 800.0, "drag_k": 0.0011,
+		"mag": 10, "bolt": 0.38, "reload": 2.2, "power": 1, "auto": true,
+		"model": "res://assets/guns/dmr_semi_auto.glb", "len": 1.30, "cy": -0.088, "cz": -0.12, "my": -0.088, "mz": -0.77,
+		"note": "800 m/s semi-auto, 10-round magazine",
+	},
+	{
+		"id": "trapper", "name": "TRAPPER .30", "muzzle": 720.0, "drag_k": 0.0013,
+		"mag": 5, "bolt": 1.10, "reload": 2.0, "power": 1, "auto": false,
+		"model": "res://assets/guns/wood_stock.glb", "len": 1.30, "cy": -0.084, "cz": -0.12, "my": -0.084, "mz": -0.77,
+		"note": "720 m/s classic, most drop and wind drift",
+	},
+]
+
+const AMMOS := [
+	{"id": "match", "name": "MATCH", "vel": 1.0, "drag": 1.0, "power": 1, "speed": 0.0, "life": 4.0, "dry": false},
+	{"id": "subsonic", "name": "SUBSONIC", "vel": 1.0, "drag": 1.8, "power": 1, "speed": 320.0, "life": 9.0, "dry": true},
+	{"id": "hp", "name": "HOLLOW POINT", "vel": 0.92, "drag": 1.5, "power": 2, "speed": 0.0, "life": 5.0, "dry": false},
+]
+
+const SUPP_NAME := "SUPPRESSOR"
+
+
+static func gun(idx: int) -> Dictionary:
+	return GUNS[posmod(idx, GUNS.size())]
+
+
+static func ammo(idx: int) -> Dictionary:
+	return AMMOS[posmod(idx, AMMOS.size())]
+
+
+## Muzzle velocity for a gun + ammo pair. SUBSONIC overrides every gun to a
+## fixed 320 m/s (below the 343 m/s sound barrier), otherwise the gun's own
+## muzzle velocity is scaled by the ammo's velocity factor.
+static func speed(g: Dictionary, a: Dictionary) -> float:
+	if float(a["speed"]) > 0.0:
+		return float(a["speed"])
+	return float(g["muzzle"]) * float(a["vel"])
+
+
+static func drag_k(g: Dictionary, a: Dictionary) -> float:
+	return float(g["drag_k"]) * float(a["drag"])
+
+
+## 1 = wounds like before; 2 = a body hit drops the target outright.
+static func power(g: Dictionary, a: Dictionary) -> int:
+	return maxi(1, int(g["power"]) + int(a["power"]) - 1)

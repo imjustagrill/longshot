@@ -11,22 +11,25 @@ const DRAG_K := 0.0011
 const MUZZLE_SPEED := 820.0
 
 
-static func accel(vel: Vector3, wind: Vector3) -> Vector3:
+## drag_k defaults to the frozen 7.62 value; other guns/ammo pass their own.
+static func accel(vel: Vector3, wind: Vector3, drag_k: float = DRAG_K) -> Vector3:
 	var rel := vel - wind
-	return -DRAG_K * rel.length() * rel + Vector3(0.0, -GRAVITY, 0.0)
+	return -drag_k * rel.length() * rel + Vector3(0.0, -GRAVITY, 0.0)
 
 
 ## Integrate a shot from the origin along -Z and return the state when the
 ## bullet reaches range_m of horizontal travel. Used to solve scope zero and to
 ## measure drop/drift without needing the physics server.
-static func simulate(speed: float, pitch: float, wind: Vector3, range_m: float, dt: float = 0.0005) -> Dictionary:
+static func simulate(speed: float, pitch: float, wind: Vector3, range_m: float, dt: float = 0.0005, drag_k: float = DRAG_K) -> Dictionary:
 	var pos := Vector3.ZERO
 	var vel := Vector3(0.0, sin(pitch), -cos(pitch)) * speed
 	var t := 0.0
-	while -pos.z < range_m and t < 6.0:
+	# 12 s cap: a subsonic 320 m/s round needs 6.2-7.7 s to reach 800 m, so
+	# the old 6.0 s cap truncated the flight (and the zero solver with it).
+	while -pos.z < range_m and t < 12.0:
 		var prev := pos
 		var prev_z := -pos.z
-		vel += accel(vel, wind) * dt
+		vel += accel(vel, wind, drag_k) * dt
 		pos += vel * dt
 		t += dt
 		if -pos.z >= range_m:
@@ -42,12 +45,14 @@ static func simulate(speed: float, pitch: float, wind: Vector3, range_m: float, 
 
 ## Launch elevation (radians above the line of sight) that puts the bullet on
 ## the line of sight at range_m with no wind.
-static func zero_angle(speed: float, range_m: float, wind: Vector3 = Vector3.ZERO) -> float:
+static func zero_angle(speed: float, range_m: float, wind: Vector3 = Vector3.ZERO, drag_k: float = DRAG_K) -> float:
 	var lo := -0.02
-	var hi := 0.08
+	# 0.30 rad ceiling: subsonic needs ~0.108 rad at 700 m and ~0.154 at 800 m;
+	# the old 0.08 cap left Kestrel/Jackal/Badger/Bruin ~52 m low at 800 m.
+	var hi := 0.30
 	for i in 40:
 		var mid := (lo + hi) * 0.5
-		var r := simulate(speed, mid, wind, range_m, 0.001)
+		var r := simulate(speed, mid, wind, range_m, 0.001, drag_k)
 		if r["y"] > 0.0:
 			hi = mid
 		else:

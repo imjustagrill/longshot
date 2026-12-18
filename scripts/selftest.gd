@@ -412,5 +412,43 @@ func run() -> void:
 		fails += 1
 		print("SELFTEST FAIL: fullscreen must be disabled in headless/web")
 	mp.free()
+
+	# Loadout table: Kestrel + MATCH must reproduce the frozen 820 m/s and
+	# drag 0.0011, subsonic overrides to 320 m/s with more drag so a 400 m
+	# flat shot is much slower and drops further, and BRUIN .50 / HOLLOW
+	# POINT is the only one-shot body loadout.
+	# Variant: Loadout is a preload const on the main script, so GDScript
+	# cannot infer a static type through the instance reference.
+	var Ld = host.Loadout
+	var gk: Dictionary = Ld.gun(0)
+	var am: Dictionary = Ld.ammo(0)
+	var sub: Dictionary = Ld.ammo(1)
+	var r_full := Ballistics.simulate(Ballistics.MUZZLE_SPEED, 0.0, Vector3.ZERO, 400.0, 0.0005)
+	var r_sub := Ballistics.simulate(Ld.speed(gk, sub), 0.0, Vector3.ZERO, 400.0, 0.0005, Ld.drag_k(gk, sub))
+	print("selftest loadout: %d guns, %d ammo | kestrel %.0f m/s drag %.4f | subsonic %.0f m/s drag %.4f | 400 m tof full %.2f s, sub %.2f s | power bruin+hp %d" % [
+		Ld.GUNS.size(), Ld.AMMOS.size(), Ld.speed(gk, am), Ld.drag_k(gk, am), Ld.speed(gk, sub), Ld.drag_k(gk, sub), r_full["t"], r_sub["t"], Ld.power(Ld.gun(2), Ld.ammo(2)),
+	])
+	if Ld.GUNS.size() < 4 or Ld.AMMOS.size() < 3:
+		fails += 1
+		print("SELFTEST FAIL: loadout tables too small")
+	if absf(Ld.speed(gk, am) - Ballistics.MUZZLE_SPEED) > 0.001 or absf(Ld.drag_k(gk, am) - Ballistics.DRAG_K) > 0.0000001:
+		fails += 1
+		print("SELFTEST FAIL: baseline Kestrel + MATCH drifted from the frozen constants")
+	if float(r_sub["t"]) <= float(r_full["t"]) * 1.5 or float(r_sub["y"]) >= float(r_full["y"]):
+		fails += 1
+		print("SELFTEST FAIL: subsonic round is not slower / does not drop more at 400 m")
+	# HOLLOW POINT adds +1 power on top of the rifle's own, so BRUIN .50 with it
+	# is 3 (the printed case above) while the baseline Kestrel + MATCH is 1.
+	if Ld.power(Ld.gun(2), Ld.ammo(2)) != int(Ld.gun(2)["power"]) + 1 or Ld.power(gk, am) != 1:
+		fails += 1
+		print("SELFTEST FAIL: power calculation wrong")
+	# The zero solver must still converge for the slow subsonic round at 800 m
+	# (it needs ~0.154 rad and 7.7 s; the old 0.08 rad / 6 s caps left it ~52 m low).
+	var za_sub: float = Ballistics.zero_angle(Ld.speed(gk, sub), 800.0, Vector3.ZERO, Ld.drag_k(gk, sub))
+	var rt_sub := Ballistics.simulate(Ld.speed(gk, sub), za_sub, Vector3.ZERO, 800.0, 0.0005, Ld.drag_k(gk, sub))
+	print("selftest loadout: subsonic 800 m zero %.3f mil, round-trip miss %.1f cm" % [za_sub * 1000.0, float(rt_sub["y"]) * 100.0])
+	if absf(float(rt_sub["y"])) > 0.10:
+		fails += 1
+		print("SELFTEST FAIL: subsonic zero solver does not hit 800 m")
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	host.get_tree().quit(0 if fails == 0 else 1)

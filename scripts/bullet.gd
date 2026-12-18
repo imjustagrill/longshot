@@ -63,6 +63,8 @@ var velocity := Vector3.ZERO
 var wind := Vector3.ZERO
 # Dynamic-wind clock snapshot; < 0 keeps the fixed vector (self-test).
 var wind_time := -1.0
+# Per-round drag coefficient, set by setup(); defaults to the frozen 7.62 value.
+var drag_k: float = Ballistics.DRAG_K
 var launch_dir := Vector3.FORWARD
 var start_pos := Vector3.ZERO
 var flight_time := 0.0
@@ -77,13 +79,15 @@ var _chase := false
 var watchers: Array = []
 
 
-func setup(origin: Vector3, dir: Vector3, speed: float, wind_vec: Vector3, time_snapshot: float = -1.0) -> void:
+func setup(origin: Vector3, dir: Vector3, speed: float, wind_vec: Vector3, time_snapshot: float = -1.0, drag: float = -1.0) -> void:
 	global_position = origin
 	start_pos = origin
 	launch_dir = dir.normalized()
 	velocity = launch_dir * speed
 	wind = wind_vec
 	wind_time = time_snapshot
+	if drag > 0.0:
+		drag_k = drag
 	_body = MeshInstance3D.new()
 	_body.mesh = _make_jacket_mesh()
 	_body.material_override = _bullet_material(Color(0.86, 0.58, 0.30), Color(0.30, 0.16, 0.06), 0.45)
@@ -347,7 +351,7 @@ func _wind_at(pos: Vector3) -> Vector3:
 
 func _advance(dt: float) -> void:
 	var prev := global_position
-	var new_vel := velocity + Ballistics.accel(velocity, _wind_at(prev)) * dt
+	var new_vel := velocity + Ballistics.accel(velocity, _wind_at(prev), drag_k) * dt
 	var next := prev + new_vel * dt
 	flight_time += dt
 	var space := get_world_3d().direct_space_state

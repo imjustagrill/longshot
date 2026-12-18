@@ -6,6 +6,7 @@ extends CanvasLayer
 ## user:// so the range keeps the chosen wind after a reload.
 
 const SETTINGS_PATH := "user://longshot.cfg"
+const LoadoutScript := preload("res://scripts/loadout.gd")
 const WIND_LABELS := ["CALM", "LIGHT", "STANDARD", "GUSTY"]
 const WIND_SCALES := [0.0, 0.55, 1.0, 1.65]
 # Master-bus volume steps (index 0 = bus 0) with the 0 % step mapped to a
@@ -27,7 +28,7 @@ signal restart_pressed
 signal main_menu_pressed
 signal setting_changed(key: String, value)
 
-var values := {"wind": 2, "bullet_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT}
+var values := {"wind": 2, "bullet_cam": true, "fullscreen": false, "volume": 0, "sens": SENS_DEFAULT, "gun": 0, "ammo": 0, "supp": false}
 var _screen := "main"
 var _return_to := "main"
 var _root: Control
@@ -48,6 +49,10 @@ var _fs_btn: Button
 var _vol_btn: Button
 var _sens_btn: Button
 var _pause_title: Label
+var _gun_btn: Button
+var _ammo_btn: Button
+var _supp_btn: Button
+var _loadout_info: Label
 
 
 func _ready() -> void:
@@ -72,6 +77,9 @@ func _load() -> void:
 	values["fullscreen"] = bool(cfg.get_value("game", "fullscreen", false))
 	values["volume"] = clampi(int(cfg.get_value("game", "volume", 0)), 0, VOL_LABELS.size() - 1)
 	values["sens"] = clampi(int(cfg.get_value("game", "sens", SENS_DEFAULT)), 0, SENS_SCALES.size() - 1)
+	values["gun"] = posmod(int(cfg.get_value("game", "gun", 0)), LoadoutScript.GUNS.size())
+	values["ammo"] = posmod(int(cfg.get_value("game", "ammo", 0)), LoadoutScript.AMMOS.size())
+	values["supp"] = bool(cfg.get_value("game", "supp", false))
 
 
 func _save() -> void:
@@ -81,7 +89,20 @@ func _save() -> void:
 	cfg.set_value("game", "fullscreen", bool(values["fullscreen"]))
 	cfg.set_value("game", "volume", int(values["volume"]))
 	cfg.set_value("game", "sens", int(values["sens"]))
+	cfg.set_value("game", "gun", int(values["gun"]))
+	cfg.set_value("game", "ammo", int(values["ammo"]))
+	cfg.set_value("game", "supp", bool(values["supp"]))
 	cfg.save(SETTINGS_PATH)
+
+
+## Called by main.gd when 1-5 / C / X change the loadout in-game so the menu
+## reflects it on the next pause and it survives a reload.
+func set_loadout(g: int, a: int, sup: bool) -> void:
+	values["gun"] = g
+	values["ammo"] = a
+	values["supp"] = sup
+	_save()
+	_refresh_loadout_labels()
 
 
 func wind_scale() -> float:
@@ -260,6 +281,37 @@ func _build_main(p: Control) -> void:
 	n3.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n3.size = Vector2(545, 80)
 
+	# Loadout strip under the range notes: pick rifle, ammunition and the
+	# suppressor before entering. 1-5 / C / X do the same in the field.
+	var lo := Panel.new()
+	lo.position = Vector2(600, 492)
+	lo.size = Vector2(600, 128)
+	lo.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	lo.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.72), Color(0.72, 0.65, 0.46, 0.45)))
+	p.add_child(lo)
+	_label(p, Vector2(620, 500), "LOADOUT", 16, Color(0.95, 0.88, 0.68))
+	_gun_btn = _button("", false)
+	_gun_btn.position = Vector2(620, 526)
+	_gun_btn.size = Vector2(560, 34)
+	_gun_btn.custom_minimum_size = Vector2(560, 34)
+	_gun_btn.pressed.connect(_cycle_gun)
+	p.add_child(_gun_btn)
+	_ammo_btn = _button("", false)
+	_ammo_btn.position = Vector2(620, 566)
+	_ammo_btn.size = Vector2(350, 30)
+	_ammo_btn.custom_minimum_size = Vector2(350, 30)
+	_ammo_btn.pressed.connect(_cycle_ammo)
+	p.add_child(_ammo_btn)
+	_supp_btn = _button("", false)
+	_supp_btn.position = Vector2(980, 566)
+	_supp_btn.size = Vector2(200, 30)
+	_supp_btn.custom_minimum_size = Vector2(200, 30)
+	_supp_btn.pressed.connect(_toggle_supp)
+	p.add_child(_supp_btn)
+	_loadout_info = _label(p, Vector2(620, 600), "", 13, Color(0.78, 0.84, 0.82))
+	_loadout_info.size = Vector2(560, 18)
+	_refresh_loadout_labels()
+
 
 func _build_pause(p: Control) -> void:
 	var shade := ColorRect.new()
@@ -352,8 +404,8 @@ func _build_settings(p: Control) -> void:
 
 func _build_controls(p: Control) -> void:
 	var card := Panel.new()
-	card.position = Vector2(410, 70)
-	card.size = Vector2(460, 580)
+	card.position = Vector2(410, 56)
+	card.size = Vector2(460, 640)
 	card.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	card.add_theme_stylebox_override("panel", _flat_style(Color(0.028, 0.042, 0.052, 0.96), Color(0.72, 0.65, 0.46, 0.55)))
 	p.add_child(card)
@@ -372,22 +424,24 @@ func _build_controls(p: Control) -> void:
 		["Q / E", "Scope zoom  wide 6.2° / tight 4.2°"],
 		["Mouse wheel", "Zero elevation 100–800 m in 100 m steps"],
 		["R", "Full reload (2 s)"],
+		["1 – 5", "Pick rifle"],
+		["C / X", "Cycle ammo / suppressor"],
 		["T", "Reset targets, magazine and tally"],
 		["B", "Bullet-follow chase camera on / off"],
 		["Shift", "Steady hold — cuts breathing sway to a quarter"],
 		["Esc", "Pause / release the mouse"],
 	]
-	var y := 116.0
+	var y := 108.0
 	for row in lines:
 		var k := _label(card, Vector2(48, y), row[0], 15, Color(0.96, 0.86, 0.58))
 		k.size = Vector2(160, 24)
 		var v := _label(card, Vector2(212, y), row[1], 15, Color(0.82, 0.86, 0.85))
 		v.size = Vector2(220, 44)
 		v.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-		y += 36.0
+		y += 33.0
 	var back := _button("BACK", true)
 	back.pressed.connect(func(): _show_screen(_return_to))
-	back.position = Vector2(48, 508)
+	back.position = Vector2(48, 584)
 	back.size = Vector2(364, 44)
 	card.add_child(back)
 
@@ -463,6 +517,45 @@ func _show_screen(which: String) -> void:
 	_result_root.visible = which == "result"
 	if which == "settings":
 		_refresh_setting_labels()
+	elif which == "main":
+		_refresh_loadout_labels()
+
+
+func _cycle_gun() -> void:
+	values["gun"] = (int(values["gun"]) + 1) % LoadoutScript.GUNS.size()
+	_save()
+	_refresh_loadout_labels()
+	setting_changed.emit("gun", values["gun"])
+
+
+func _cycle_ammo() -> void:
+	values["ammo"] = (int(values["ammo"]) + 1) % LoadoutScript.AMMOS.size()
+	_save()
+	_refresh_loadout_labels()
+	setting_changed.emit("ammo", values["ammo"])
+
+
+func _toggle_supp() -> void:
+	values["supp"] = not bool(values["supp"])
+	_save()
+	_refresh_loadout_labels()
+	setting_changed.emit("supp", values["supp"])
+
+
+func _refresh_loadout_labels() -> void:
+	if _gun_btn == null:
+		return
+	var g: Dictionary = LoadoutScript.gun(int(values["gun"]))
+	var a: Dictionary = LoadoutScript.ammo(int(values["ammo"]))
+	_gun_btn.text = "RIFLE   %s   ·   %d m/s   ·   %d ROUNDS" % [
+		str(g["name"]), int(round(LoadoutScript.speed(g, a))), int(g["mag"]),
+	]
+	_ammo_btn.text = "AMMO   %s" % str(a["name"])
+	_supp_btn.text = "SUPPRESSOR   %s" % ("ON" if bool(values["supp"]) else "OFF")
+	if _loadout_info != null:
+		_loadout_info.text = "%s  |  %s" % [
+			str(g["note"]), "subsonic 320 m/s, no sonic crack" if bool(a["dry"]) else str(a["name"]).to_lower(),
+		]
 
 
 func _cycle_wind() -> void:

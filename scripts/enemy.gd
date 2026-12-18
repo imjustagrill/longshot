@@ -169,14 +169,14 @@ func go_cover() -> void:
 
 
 # Apply one hit. Returns {"killed": bool, "points": int}.
-func hit(zone: String) -> Dictionary:
+func hit(zone: String, power: int = 1) -> Dictionary:
 	if down:
 		return {"killed": false, "points": 0}
 	if zone == "HEAD":
 		down = true
 		_fall_t = 0.0
 		return {"killed": true, "points": 100}
-	hp -= 1
+	hp -= maxi(1, power)
 	if hp <= 0:
 		down = true
 		_fall_t = 0.0

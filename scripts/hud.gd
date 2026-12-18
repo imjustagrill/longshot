@@ -91,7 +91,8 @@ func _ready() -> void:
 	# out the numbers; title gets a thin brass rule underneath.
 	var info_panel := Panel.new()
 	info_panel.position = Vector2(828, 8)
-	info_panel.size = Vector2(440, 176)
+	# One line taller for the GUN readout (7 lines at 18 pt = 168 px).
+	info_panel.size = Vector2(440, 188)
 	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	info_panel.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.34), Color(0.72, 0.65, 0.46, 0.24)))
 	add_child(info_panel)
@@ -103,8 +104,8 @@ func _ready() -> void:
 	add_child(title_rule)
 	title_label = _label(Vector2(24, 16), "LONGSHOT  //  RANGE", 20, Color(0.95, 0.92, 0.82))
 	hint_label = _label(Vector2(24, 678), "WASD move  |  Arrows look  |  RMB scope  |  Q/E zoom  |  LMB/Space fire  |  Wheel zero  |  R reload  |  T reset range  |  B bullet follow  |  Shift steady  |  Esc pause", 14, Color(0.80, 0.84, 0.83, 0.88))
-	info_label = _label(Vector2(820, 14), "", 20, Color(0.96, 0.94, 0.86))
-	info_label.size = Vector2(436, 160)
+	info_label = _label(Vector2(820, 12), "", 18, Color(0.96, 0.94, 0.86))
+	info_label.size = Vector2(436, 172)
 	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	report_label = _label(Vector2(240, 648), "", 18, Color(1.0, 0.86, 0.52))
 	report_label.size = Vector2(800, 30)
