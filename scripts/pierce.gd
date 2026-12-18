@@ -11,13 +11,27 @@ const DISC_RSTEP := 0.011
 const WALL_SEGS := 72
 
 
-static func make_hole(c: Vector2, r: float, blind: bool, depth: float) -> Dictionary:
+static func make_hole(c: Vector2, r: float, blind: bool, depth: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2) -> Dictionary:
+	# `e` stretches the outline along dir_ang (the bullet's travel direction in
+	# the plate plane) so the tear is not radially symmetric; `ck` are tapered
+	# radial cracks stored as factors of r so a scaled part (backing plate)
+	# gets proportionally scaled cracks.
+	var ck: Array = []
+	for i in crack_n:
+		var a: float = dir_ang + PI + randf_range(-1.9, 1.9)
+		if i > 0:
+			a = TAU * float(i) / float(crack_n) + randf_range(-0.35, 0.35)
+		ck.append([a, randf_range(0.78, 0.92), randf_range(0.55, 1.30), randf_range(0.09, 0.17)])
 	return {
 		"c": c,
 		"r": r,
 		"a": [randf_range(0.08, 0.16), randf_range(0.06, 0.12), randf_range(0.03, 0.07), randf_range(0.015, 0.04)],
 		"f": [float(rndi(2, 3)), float(rndi(4, 6)), float(rndi(7, 10)), float(rndi(11, 17))],
 		"p": [randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU), randf_range(0.0, TAU)],
+		"e": randf_range(0.10, 0.20),
+		"dir": dir_ang,
+		"ck": ck,
+		"rows": rows,
 		"blind": blind,
 		"depth": depth,
 	}
@@ -34,24 +48,45 @@ static func hole_r(h: Dictionary, ang: float) -> float:
 	var k := 1.0 + float(amp[0]) * sin(ang * float(frq[0]) + float(ph[0])) \
 		+ float(amp[1]) * sin(ang * float(frq[1]) + float(ph[1])) \
 		+ float(amp[2]) * sin(ang * float(frq[2]) + float(ph[2])) \
-		+ float(amp[3]) * sin(ang * float(frq[3]) + float(ph[3]))
+		+ float(amp[3]) * sin(ang * float(frq[3]) + float(ph[3])) \
+		+ float(h.get("e", 0.0)) * cos(ang - float(h.get("dir", 0.0)))
 	return float(h["r"]) * maxf(0.5, k)
 
 
+static func _crack(q: Vector2, c: Vector2, ang: float, start: float, length: float, w0: float) -> float:
+	var dir := Vector2(cos(ang), sin(ang))
+	var a: Vector2 = c + dir * start
+	var b: Vector2 = c + dir * (start + length)
+	var ab: Vector2 = b - a
+	var t: float = clampf((q - a).dot(ab) / ab.length_squared(), 0.0, 1.0)
+	return q.distance_to(a + ab * t) - w0 * (1.0 - t)
+
+
 static func sdf(holes: Array, p: Vector2, back: bool, spall: float) -> float:
-	# Signed distance to the nearest hole edge, negative inside the removed
-	# region. Back faces ignore blind craters and use the spall radius.
+	# Signed distance to the nearest hole edge (outline plus radial cracks),
+	# negative inside the removed region. Back faces ignore blind craters and
+	# evaluate the same shape scaled by `spall`, so the exit blowout is larger
+	# and its cracks proportionally longer.
 	var best: float = 1e9
 	for h in holes:
 		if back and bool(h["blind"]):
 			continue
 		var c: Vector2 = h["c"]
-		var dx: float = p.x - c.x
-		var dy: float = p.y - c.y
+		var sc: float = spall if back else 1.0
+		var q: Vector2 = p if not back else c + (p - c) / sc
+		var dx: float = q.x - c.x
+		var dy: float = q.y - c.y
 		var rr: float = hole_r(h, atan2(dy, dx))
-		if back:
-			rr *= spall
 		var d: float = sqrt(dx * dx + dy * dy) - rr
+		var hr: float = float(h["r"])
+		for cr in h.get("ck", []):
+			# Start radius at the crack's own angle so its base stays welded to
+			# the rim wherever the harmonic outline sits.
+			var rcr: float = hole_r(h, float(cr[0]))
+			var cd: float = _crack(q, c, float(cr[0]), rcr * float(cr[1]), hr * float(cr[2]), hr * float(cr[3]))
+			if cd < d:
+				d = cd
+		d *= sc
 		if d < best:
 			best = d
 	return best
@@ -166,26 +201,44 @@ static func _build_plate(size: Vector3, holes: Array, spall: float) -> Array:
 		var is_blind: bool = bool(h["blind"])
 		var zb: float = (hz - float(h["depth"])) if is_blind else -hz
 		var bscale: float = 1.0 if is_blind else spall
+		var rows: int = maxi(2, int(h.get("rows", 2)))
+		# Ribbed radius multipliers: plywood tears in layers, so alternate the
+		# tube radius slightly per depth row to leave visible torn laminae.
+		var rib: Array = [1.0, 1.055, 1.015, 1.075] if rows == 4 else [1.0, 1.0]
+		var zs: Array = []
+		var rs: Array = []
+		for k in rows:
+			var f: float = float(k) / float(rows - 1)
+			zs.append(lerpf(hz, zb, f))
+			rs.append(lerpf(1.0, bscale, f) * float(rib[k]))
+		# Tuck both rims 1.2 mm past the faces and 0.5 % inward so the tube
+		# hides the sub-pixel gap against the clipped skin edge.
+		zs[0] = hz + 0.0012
+		if not is_blind:
+			zs[rows - 1] = zb - 0.0012
 		for s in WALL_SEGS:
 			var a0: float = TAU * float(s) / float(WALL_SEGS)
 			var a1: float = TAU * float(s + 1) / float(WALL_SEGS)
 			var rt0: float = hole_r(h, a0)
 			var rt1: float = hole_r(h, a1)
-			# Tuck both rims 1.2 mm past the faces and 0.5 % inward so the
-			# tube hides the sub-pixel gap against the clipped skin edge.
-			var zt: float = hz + 0.0012
-			var zbo: float = zb - 0.0012 if not is_blind else zb
-			var t0 := Vector3(c2.x + cos(a0) * rt0 * 0.995, c2.y + sin(a0) * rt0 * 0.995, zt)
-			var t1 := Vector3(c2.x + cos(a1) * rt1 * 0.995, c2.y + sin(a1) * rt1 * 0.995, zt)
-			var b0 := Vector3(c2.x + cos(a0) * rt0 * bscale * 1.005, c2.y + sin(a0) * rt0 * bscale * 1.005, zbo)
-			var b1 := Vector3(c2.x + cos(a1) * rt1 * bscale * 1.005, c2.y + sin(a1) * rt1 * bscale * 1.005, zbo)
-			var inward := Vector3(c2.x - (t0.x + t1.x) * 0.5, c2.y - (t0.y + t1.y) * 0.5, 0.0)
-			# (t0,t1,b1,b0) — orientation resolved against the inward hint.
-			_tri_n(ct, t0, t1, b1, inward)
-			_tri_n(ct, t0, b1, b0, inward)
-			if is_blind:
-				# Floor fan closing the crater at the blind depth.
-				var f0 := Vector3(c2.x, c2.y, zb)
+			for k in rows - 1:
+				var f0r: float = float(rs[k]) * (0.995 if k == 0 else 1.0)
+				var f1r: float = float(rs[k + 1]) * (1.005 if k == rows - 2 and not is_blind else 1.0)
+				var t0 := Vector3(c2.x + cos(a0) * rt0 * f0r, c2.y + sin(a0) * rt0 * f0r, float(zs[k]))
+				var t1 := Vector3(c2.x + cos(a1) * rt1 * f0r, c2.y + sin(a1) * rt1 * f0r, float(zs[k]))
+				var b0 := Vector3(c2.x + cos(a0) * rt0 * f1r, c2.y + sin(a0) * rt0 * f1r, float(zs[k + 1]))
+				var b1 := Vector3(c2.x + cos(a1) * rt1 * f1r, c2.y + sin(a1) * rt1 * f1r, float(zs[k + 1]))
+				var inward := Vector3(c2.x - (t0.x + t1.x) * 0.5, c2.y - (t0.y + t1.y) * 0.5, 0.0)
+				_tri_n(ct, t0, t1, b1, inward)
+				_tri_n(ct, t0, b1, b0, inward)
+		if is_blind:
+			# Floor fan closing the crater at the blind depth.
+			var f0 := Vector3(c2.x, c2.y, zb)
+			for s in WALL_SEGS:
+				var a0: float = TAU * float(s) / float(WALL_SEGS)
+				var a1: float = TAU * float(s + 1) / float(WALL_SEGS)
+				var b0 := Vector3(c2.x + cos(a0) * hole_r(h, a0), c2.y + sin(a0) * hole_r(h, a0), zb)
+				var b1 := Vector3(c2.x + cos(a1) * hole_r(h, a1), c2.y + sin(a1) * hole_r(h, a1), zb)
 				_tri_n(ct, f0, b0, b1, zp)
 	var core: ArrayMesh = ct.commit()
 	if core.get_surface_count() == 0:
@@ -239,10 +292,11 @@ static func rebuild(part: MeshInstance3D) -> void:
 		part.add_child(cm)
 
 
-static func add_hit(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: float, spall: float) -> int:
-	# Cuts one hole (shared jagged outline) through every pierceable part that
-	# overlaps it. Returns the number of parts cut.
-	var base: Dictionary = make_hole(Vector2(hit.x, hit.y), r, blind, depth)
+static func add_hit(pivot: Node3D, hit: Vector3, r: float, blind: bool, depth: float, spall: float, dir_ang: float = 0.0, crack_n: int = 0, rows: int = 2) -> int:
+	# Cuts one hole (shared jagged outline, stretched along dir_ang, with
+	# optional radial cracks and layered wall rows) through every pierceable
+	# part that overlaps it. Returns the number of parts cut.
+	var base: Dictionary = make_hole(Vector2(hit.x, hit.y), r, blind, depth, dir_ang, crack_n, rows)
 	var count := 0
 	for n in pivot.get_children():
 		if not n.has_meta("pk"):

@@ -3773,7 +3773,7 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 				hud.reticle.hit_col = Color(0.96, 0.70, 0.38, 1.0)
 		_spawn_marker(pos, surf)
 		if not test_mode:
-			_apply_target_damage(hit_root, pos, surf, gun_def)
+			_apply_target_damage(hit_root, pos, surf, gun_def, result.get("velocity_vec", Vector3.ZERO))
 	else:
 		var gd := Vector2(pos.x, pos.z).length()
 		last_hit = {"hit": false, "distance": gd, "time": shot_time, "drop_cm": drop_cm, "drift_cm": drift_cm}
@@ -3888,7 +3888,7 @@ func _enemy_shot(en) -> void:
 		sfx_impact_rock.play()
 
 
-func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_def: Dictionary) -> void:
+func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_def: Dictionary, vel: Vector3 = Vector3.ZERO) -> void:
 	# Real impact geometry via Pierce: cells of the struck plate, its backing
 	# plate and the painted rings are deleted inside an irregular torn outline
 	# and a wall of raw material is built through the plate thickness, so the
@@ -3904,12 +3904,26 @@ func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_d
 	var kind: String = str(hit_root.get_meta("kind", "armor"))
 	var kdef: Dictionary = TARGET_KIND_DEFS.get(kind, TARGET_KIND_DEFS["armor"])
 	var r: float = 0.080 * pow(maxf(float(gun_def.get("mass_g", 9.7)), 1.0) / 9.7, 1.0 / 3.0)
+	# Impact energy matters too: a subsonic round at 320 m/s cuts a visibly
+	# tighter hole than the full-power 820 m/s load of the same bullet.
+	var spd: float = vel.length()
+	if spd > 1.0:
+		r *= clampf(spd / 820.0, 0.70, 1.25)
 	var lp: Vector3 = piv.to_local(pos)
 	var thick: float = float(kdef["thick"])
 	var blind: bool = not bool(kdef["penetrable"])
 	var depth: float = minf(thick * 0.55, r * 1.1) if blind else 0.0
 	var spall: float = 1.35 if surface == "wood" else (1.10 if surface == "steel" else 1.18)
-	var cut: int = Pierce.add_hit(piv, lp, r, blind, depth, spall)
+	# Tear direction: the bullet's travel projected into the plate plane (drop,
+	# drift); fall back to straight down for a perfectly square shot.
+	var dir_ang: float = -PI * 0.5
+	if spd > 1.0 and piv.is_inside_tree():
+		var lv: Vector3 = piv.global_transform.basis.inverse() * vel
+		if Vector2(lv.x, lv.y).length() > spd * 0.01:
+			dir_ang = atan2(lv.y, lv.x)
+	var cracks: int = 6 if surface == "wood" else 0
+	var rows: int = 4 if surface == "wood" else 2
+	var cut: int = Pierce.add_hit(piv, lp, r, blind, depth, spall, dir_ang, cracks, rows)
 	# Loose splinters still hinged on the rim: the hole itself is geometry, but
 	# torn strips hanging off the edge sell the break at close range.
 	if cut > 0 and surface == "wood":
