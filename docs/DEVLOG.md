@@ -1041,3 +1041,38 @@ materials with GunSkin's textures) needs the parent's GPU screenshot pass.
   toggles SSAO/SSIL/glow on a real Environment). `SELFTEST PASS (fails=0)`, smoke exit 0.
   Unverified without a display: actual slider drag feel, shadow cascade visual quality, and
   rebinding by clicking a real mouse button.
+
+## Steam-ready plumbing: CI selftest, ship checklist, dev-harness guard (2026-12-18)
+
+Issues #8 and #7. Three pieces:
+
+- **CI selftest (#8).** `.github/workflows/selftest.yml` (on push/PR, `ubuntu-latest`,
+  `permissions: contents: read`, `persist-credentials: false`, 15 min timeout) reads the
+  engine version from one `GODOT_VERSION` env var (`4.8-stable`; the official
+  `godotengine/godot` release asset `Godot_v4.8-stable_linux.x86_64.zip` was verified
+  HTTP 200 on 2026-12-18), runs `godot --headless --path . -- --selftest` under
+  `timeout 360s`, fails the job unless `selftest.log` contains `SELFTEST PASS (fails=0)`
+  and has no `SCRIPT ERROR`/`Parse Error`/`SHADER ERROR`, and uploads the log as the
+  `selftest-log` artifact with `if: always()`. No secrets anywhere.
+- **Ship checklist (#7).** `docs/BUILD_CHECKLIST.md` rewritten around this repo's real
+  paths and commands: headless selftest + smoke, the dev-harness guard checks, export
+  commands for both presets (`Web` -> `../build/longshot/index.html`, `Windows Desktop` ->
+  `../build/longshot/longshot.exe`), exe size/launch verification (last build ~224 MB),
+  credits/licence audit (the six CC0 Freesound clips, six Mega Weapon Pack GLBs, Poly
+  Haven textures/sky), the still-missing in-game credits screen and stale default
+  `LICENSE` text, the Steam AI-content disclosure for the Mega Weapon Pack, version bump
+  (tag `vX.Y-win-test`, README links, DEVLOG section) and release notes, and the parent's
+  `cp /opt/data/godot/build/longshot/* /opt/data/dashboard/longshot/` + hash check.
+- **Dev-harness guard.** `scripts/main.gd` now gates both `--selftest` and the
+  `?start=x,z,yaw,pitch` query-string teleport behind one helper, `_is_dev_harness()`:
+  `OS.has_feature("editor") or OS.is_debug_build() or OS.has_feature("web")`. The Windows
+  release export has none of those tags (no `custom_features` in `export_presets.cfg`, and
+  the release template leaves `is_debug_build()` false), so both hooks are no-ops there;
+  the editor run and the web test harness still work. `"web"` must stay in the gate
+  because the web export is built with the release template and the parent drives it with
+  `index.html?start=...`; gating web on `is_debug_build()` alone would break that harness.
+  `export_presets.cfg` was deliberately left untouched.
+
+Verified: smoke exit 0 with no ERROR/SCRIPT lines; selftest exit 0 ending
+`SELFTEST PASS (fails=0)`. Workflow not run yet (no push from this branch; it goes live
+when the parent pushes/opens the PR).

@@ -4,6 +4,18 @@ on:
   push:
   pull_request:
 
+# Read-only checkout: the workflow needs no write scopes or secrets.
+permissions:
+  contents: read
+
+env:
+  # Single source of truth for the engine version CI installs. Bump this when
+  # project.godot's feature tag ("4.8") moves. Official release asset pattern:
+  # https://github.com/godotengine/godot/releases/download/<version>/Godot_v<version>_linux.x86_64.zip
+  # (verified 2026-12-18: Godot 4.8-stable is a public release; the .zip is a
+  # 200). The Linux editor binary runs headless with --headless.
+  GODOT_VERSION: "4.8-stable"
+
 jobs:
   selftest:
     name: Headless selftest
@@ -12,14 +24,16 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-      - name: Install Godot 4.8 (Linux editor binary)
+      - name: Install Godot ${{ env.GODOT_VERSION }} (Linux editor binary)
         run: |
           curl -fsSL -o godot.zip \
-            "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip"
-          unzip -o godot.zip -d godot-bin
+            "https://github.com/godotengine/godot/releases/download/${GODOT_VERSION}/Godot_v${GODOT_VERSION}_linux.x86_64.zip"
+          unzip -q -o godot.zip -d godot-bin
           mkdir -p "$HOME/.local/bin"
-          mv godot-bin/Godot_v4.8-stable_linux.x86_64 "$HOME/.local/bin/godot"
+          mv "godot-bin/Godot_v${GODOT_VERSION}_linux.x86_64" "$HOME/.local/bin/godot"
           chmod +x "$HOME/.local/bin/godot"
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
           godot --version
@@ -32,17 +46,30 @@ jobs:
       - name: Run headless selftest
         run: |
           set -o pipefail
-          godot --headless --path . -- --selftest 2>&1 | tee selftest.log
+          timeout 360s godot --headless --path . -- --selftest 2>&1 | tee selftest.log
 
       - name: Check selftest log
         if: always()
         run: |
+          if [ ! -f selftest.log ]; then
+            echo "::error::selftest.log was not produced"
+            exit 1
+          fi
           if grep -nE 'SCRIPT ERROR|Parse Error|SHADER ERROR' selftest.log; then
             echo "::error::Godot reported errors in the selftest log"
             exit 1
           fi
-          if ! grep -q 'SELFTEST PASS' selftest.log; then
-            echo "::error::SELFTEST PASS not found in selftest log"
+          if ! grep -q 'SELFTEST PASS (fails=0)' selftest.log; then
+            echo "::error::Expected 'SELFTEST PASS (fails=0)' in selftest.log"
             exit 1
           fi
-          echo "Selftest log clean and SELFTEST PASS present."
+          echo "Selftest log clean and SELFTEST PASS (fails=0) present."
+
+      - name: Upload selftest log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: selftest-log
+          path: selftest.log
+          if-no-files-found: warn
+          retention-days: 14

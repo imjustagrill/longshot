@@ -410,18 +410,30 @@ var _mat_metal: StandardMaterial3D
 var _mat_wood: StandardMaterial3D
 
 
+## Dev/test harness gate for --selftest and the ?start= teleport (ship build
+## must not honour either). Editor runs and debug builds are dev builds; the
+## web export is the test harness even though it is exported with the release
+## template (so OS.is_debug_build() is false there) and the parent drives it
+## with index.html?start=x,z,yaw,pitch. The Windows release export has none of
+## "editor", "web" or debug, so it ignores both hooks. export_presets.cfg is
+## intentionally untouched: the built-in "web" feature tag is the only marker
+## the web harness needs.
+func _is_dev_harness() -> bool:
+	return OS.has_feature("editor") or OS.is_debug_build() or OS.has_feature("web")
+
+
 func _ready() -> void:
 	# Run after the projectile nodes (default priority 0) so the chase camera
 	# reads the bullet's position for this frame instead of guessing it from
 	# velocity * delta. At 0.3x slow motion that guess is ~4 m, which put the
 	# camera in front of the round and left only a clipped blob at the edge.
 	process_priority = 10
-	# Harness hook: only honour --selftest in editor/debug builds (the editor
-	# binary sets both; release export templates set neither). This keeps the
-	# test path unreachable from a shipped desktop executable.
+	# Harness hook: only honour --selftest in dev/test builds (editor or debug
+	# binary; the web export is the test harness too). A shipped Windows
+	# release has none of those features, so the test path is unreachable.
 	test_mode = false
 	if "--selftest" in OS.get_cmdline_user_args():
-		if OS.has_feature("editor") or OS.is_debug_build():
+		if _is_dev_harness():
 			test_mode = true
 	Engine.time_scale = 1.0
 	_setup_input()
@@ -445,10 +457,12 @@ func _ready() -> void:
 	if test_mode:
 		bullet_cam = false
 		Wind.scale = 1.0
-	elif OS.has_feature("web"):
+	elif OS.has_feature("web") and _is_dev_harness():
 		# Art-harness shortcut: ?start=x,z,yaw,pitch places the player anywhere
 		# on the valley at mission start (metres and degrees). Handy for
 		# eyeballing the compound or an enemy model without walking 400 m.
+		# Never reached on desktop (no "web" feature), so the Windows release
+		# ignores the query string even if a shortcut carries one.
 		var q := str(JavaScriptBridge.eval("window.location.search"))
 		var qi := q.find("start=")
 		if qi >= 0:
