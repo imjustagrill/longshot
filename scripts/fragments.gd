@@ -98,12 +98,22 @@ static func spawn(host, pos: Vector3, normal: Vector3, incoming: Vector3, mass: 
 	rng.randomize()
 	var parts: Array = burst(normal, incoming, mass, surface, frag_mult, rng)
 	var hot_surface: bool = float(surface_params(surface)["hot"]) > 0.5
+	# Shards are real millimetre sizes, which are sub-pixel past ~20 m. Scale the
+	# drawn chunks and their travel by range/2 (clamped) so the shower stays
+	# readable in the scope at 100-800 m; the mass/drag numbers are unchanged.
+	# Measure from the camera actually rendering (chase cam up close, scope at
+	# the shooter), not host.cam, so the chunks stay readable in both views.
+	var cam_dist: float = 100.0
+	var vcam: Camera3D = host.get_viewport().get_camera_3d()
+	if vcam != null:
+		cam_dist = pos.distance_to(vcam.global_position)
+	var vs: float = clampf(cam_dist / 8.0, 1.0, 200.0)
 	for p in parts:
 		if host.fragments.size() >= MAX_ALIVE:
 			break
 		# Drawn 4x real size: a true 2-4 mm shard is sub-pixel past ~150 m and
 		# the whole shower would be invisible from the chase camera.
-		var r: float = float(p["radius"]) * 4.0
+		var r: float = maxf(float(p["radius"]) * 4.0, 0.0035) * vs
 		var mi := MeshInstance3D.new()
 		var bm := BoxMesh.new()
 		bm.size = Vector3(r, r, r * 2.4)

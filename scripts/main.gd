@@ -3655,8 +3655,8 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 	var drift_cm: float = float(result["drift"]) * 100.0
 	var vel: float = result["velocity"]
 	var col = result["collider"]
+	var surf: String = "dirt"
 	if not test_mode:
-		var surf := "dirt"
 		if col != null and col.has_meta("enemy"):
 			# A body hit is a dull thud, not the steel ring of a plate.
 			surf = "dirt"
@@ -3744,7 +3744,7 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 				hud.reticle.hit_col = Color(1.0, 0.97, 0.88, 1.0)
 			else:
 				hud.reticle.hit_col = Color(0.96, 0.70, 0.38, 1.0)
-		_spawn_marker(pos)
+		_spawn_marker(pos, surf)
 	else:
 		var gd := Vector2(pos.x, pos.z).length()
 		last_hit = {"hit": false, "distance": gd, "time": shot_time, "drop_cm": drop_cm, "drift_cm": drift_cm}
@@ -3752,7 +3752,7 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			gd, shot_time, drop_cm, drift_cm,
 		]
 		last_hit_summary = "MISS"
-		_spawn_marker(pos, false)
+		_spawn_marker(pos, "dirt")
 		if mission_active and _mission_shot_pending:
 			mission_misses += 1
 			_mission_shot_pending = false
@@ -3859,8 +3859,8 @@ func _enemy_shot(en) -> void:
 		sfx_impact_rock.play()
 
 
-func _spawn_marker(pos: Vector3, metal: bool = true) -> void:
-	Fx.spawn_marker(self, pos, metal)
+func _spawn_marker(pos: Vector3, surface: String = "steel") -> void:
+	Fx.spawn_marker(self, pos, surface)
 
 
 func _update_hud() -> void:

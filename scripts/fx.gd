@@ -56,21 +56,44 @@ static func spawn_blood(host, pos: Vector3, killed: bool) -> void:
 		fx_ball(host, pos + dir * 0.05, randf_range(0.045, 0.085), Color(0.44, 0.030, 0.024), randf_range(0.60, 1.05), 0.5, 0.92, v, true, 1.0, 0.0)
 
 
-static func spawn_marker(host, pos: Vector3, metal: bool = true) -> void:
-	# Old marker was one yellow glowing ball that sat on the plate for 1.5 s;
-	# from the 1 m chase camera that read as a floating orb. Burst instead:
-	# a quick flash, metal sparks on steel, or a soft tan dust puff on the
-	# earth backstop, all of which age/fade in _process under slow motion.
-	if metal:
-		fx_ball(host, pos, 0.045, Color(1.0, 0.88, 0.50), 0.16, 3.6, 0.85, Vector3.ZERO, false, 0.0, 3.5)
+static func spawn_marker(host, pos: Vector3, surface: String = "steel") -> void:
+	# Impact burst. Authored at a ~2 m viewing scale; everything is multiplied
+	# by range/2 (clamped) so the flash, sparks and dust keep the same angular
+	# size in the scope at 100 m or 800 m instead of shrinking to sub-pixel.
+	# Before this a 4.5 cm flash at 100 m was 0.5 px: a plate hit looked like
+	# nothing had happened.
+	# Use the camera actually rendering (the chase cam at close range), not
+	# host.cam, which stays at the shooter 100+ m away and would inflate the
+	# burst until it fills the whole screen.
+	var vcam: Camera3D = host.get_viewport().get_camera_3d()
+	var dist: float = pos.distance_to(vcam.global_position) if vcam != null else 100.0
+	var vs: float = clampf(dist / 2.0, 1.0, 400.0)
+	if surface == "steel":
+		fx_ball(host, pos, 0.045 * vs, Color(1.0, 0.88, 0.50), 0.16, 3.6, 0.85, Vector3.ZERO, false, 0.0, 3.5)
 		for i in 16:
 			var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.0, 1.5), randf_range(-1.0, 1.0)).normalized()
-			fx_ball(host, pos, 0.012, Color(1.0, 0.76, 0.32), randf_range(0.28, 0.55), 0.55, 1.0, d * randf_range(2.5, 7.5), true, 0.55, 3.0)
+			fx_ball(host, pos, 0.012 * vs, Color(1.0, 0.76, 0.32), randf_range(0.28, 0.55), 0.55, 1.0, d * randf_range(2.5, 7.5) * vs, true, 0.55, 3.0)
 	else:
-		fx_ball(host, pos, 0.065, Color(0.60, 0.53, 0.40), 0.22, 3.0, 0.55, Vector3.ZERO, false, 0.0, 0.0)
-		for i in 12:
+		var dust := Color(0.60, 0.53, 0.40)
+		var chip := Color(0.46, 0.40, 0.30)
+		if surface == "wood":
+			dust = Color(0.66, 0.52, 0.32)
+			chip = Color(0.58, 0.42, 0.24)
+		elif surface == "rock":
+			dust = Color(0.68, 0.67, 0.63)
+			chip = Color(0.52, 0.51, 0.47)
+		# White-hot flash first (a few frames), then a billowing dust/splinter
+		# cloud with a darker core so the strike reads at a glance from scope or
+		# eye, not just as loose chips.
+		fx_ball(host, pos, 0.035 * vs, Color(1.0, 0.95, 0.80), 0.12, 3.0, 0.80, Vector3.ZERO, false, 0.0, 2.6)
+		fx_ball(host, pos, 0.080 * vs, dust, 0.36, 4.2, 0.72, Vector3.ZERO, false, 0.0, 0.0)
+		fx_ball(host, pos, 0.050 * vs, dust.darkened(0.35), 0.26, 3.2, 0.70, Vector3(0, 0.25 * vs, 0), false, 0.0, 0.0)
+		for i in 3:
+			var off := Vector3(randf_range(-0.04, 0.04), randf_range(-0.02, 0.06), randf_range(-0.04, 0.04)) * vs
+			fx_ball(host, pos + off, randf_range(0.04, 0.06) * vs, dust, randf_range(0.28, 0.42), 3.8, 0.60, Vector3(randf_range(-0.4, 0.4), randf_range(0.2, 0.6), randf_range(-0.4, 0.4)) * vs, false, 0.0, 0.0)
+		for i in 14:
 			var d := Vector3(randf_range(-1.0, 1.0), randf_range(0.1, 1.4), randf_range(-1.0, 1.0)).normalized()
-			fx_ball(host, pos, 0.030, Color(0.46, 0.40, 0.30), randf_range(0.45, 0.80), 2.3, 0.50, d * randf_range(0.8, 2.4), true, 0.18, 0.0)
+			fx_ball(host, pos, 0.030 * vs, chip, randf_range(0.45, 0.80), 2.3, 0.50, d * randf_range(0.8, 2.4) * vs, true, 0.18, 0.0)
 
 
 static func update_impacts(host, delta: float) -> void:
