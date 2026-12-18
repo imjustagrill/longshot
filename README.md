@@ -193,20 +193,20 @@ fragmentation (`scripts/fragments.gd`).
 
 Current output (2026-12-18, after the impact-damage pass):
 
-    zero 100 m: pitch 0.000793 rad  y@range 0.0004 m  tof 0.129 s
-    zero 300 m: pitch 0.002771 rad  y@range 0.0015 m  tof 0.434 s
-    zero 600 m: pitch 0.007169 rad  y@range 0.0054 m  tof 1.037 s
-    zero 300 m at 600 m: y -2.633 m (must be below line of sight)
+    zero 100 m: pitch 0.000790 rad  y@range -0.0000 m  tof 0.129 s
+    zero 300 m: pitch 0.002766 rad  y@range -0.0000 m  tof 0.434 s
+    zero 600 m: pitch 0.007160 rad  y@range 0.0000 m  tof 1.037 s
+    zero 300 m at 600 m: y -2.636 m (must be below line of sight)
     wind +4 m/s at 200 m: drift x +0.1159 m, tof 0.273 s
-    live shot: CHEST  |  200 m  |  TOF 0.28 s  |  DROP 35 cm  |  DRIFT +12 cm  |  501 m/s  |  PASSED THROUGH
+    live shot: CHEST  |  200 m  |  TOF 0.28 s  |  DROP 34 cm  |  DRIFT +12 cm  |  657 m/s  |  PASSED THROUGH
     wind model: t=0 deck 4.000 m/s, deck range 2.99..5.04 m/s, max step/0.1s 0.028, 800 m gain x1.55, cross -3.66..+4.17, head -4.09..+4.58
     selftest settings: sens_scale 1.00 steps [0.5, 0.75, 1.0, 1.5], volume 100% 0.00 dB, 60% -4.44 dB, 30% -10.46 dB, 0% -80.00 dB, fullscreen_allowed false
     selftest loadout: 5 guns, 3 ammo | kestrel 820 m/s drag 0.0011 | subsonic 320 m/s drag 0.0020 | 400 m tof full 0.61 s, sub 1.91 s | power bruin+hp 3
     selftest loadout: mag counts [5, 4, 3, 10, 6] | reload anims ["mag", "top", "break", "quick", "tube"]
-    selftest loadout: subsonic 800 m zero 153.994 mil, round-trip miss 9.6 cm
+    selftest loadout: subsonic 800 m zero 153.868 mil, round-trip miss -0.0 cm
     selftest fragments: steel 9.7 g 12 shards, mass 5.3350 g (of 5.3350 g) | .50 26 shards
     selftest targets: 4 kinds, masses [5.0, 9.0, 40.0, 55.0] | ply exits 688 m/s, popper exits 580 m/s
-    selftest damage: through-hole cut 1 part(s) | plate tris 16452 -> 15576, core true
+    selftest damage: through-hole cut 1 part(s) | plate tris 16452 -> 15552, core true
     SELFTEST PASS (fails=0)
 
 ## Web export

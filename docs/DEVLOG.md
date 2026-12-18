@@ -644,3 +644,28 @@ circle"), so impact damage is now mesh carving in `scripts/pierce.gd`:
 
 The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 13 commits from `b836feb` to `5dd2aba` were pushed to GitHub on 2026-12-18.
+
+## Physics fixes (2026-12-18, patch from a Claude session)
+
+- `ballistics.gd`: added `INTEGRATION_DT := 0.0005` and `advance(pos, vel,
+  wind, dt, drag_k)` implementing semi-implicit Euler micro-steps, shared by
+  the live round and the look-ahead; `zero_angle()` now solves at
+  `INTEGRATION_DT` instead of 1 ms.
+- `bullet.gd`: `_process` now accumulates fixed `SUBSTEP` steps (capped backlog
+  0.25 s) so the trajectory no longer depends on frame rate or slow-motion
+  scale; `_advance` uses `Ballistics.advance`, downrange wind distance is
+  measured along the launch heading (not world Z), and bore-line drift is
+  measured along the shooter's right. On a pass-through, `velocity` /
+  `velocity_vec` keep the IMPACT values and the exit velocity moved to
+  `exit_velocity` / `exit_velocity_vec` (HUD m/s, topple energy, fragments and
+  hole size now use the impact speed).
+- `predict.gd`: uses the same `Ballistics.advance`, so the marker and the real
+  round agree.
+- `fragments.gd`: lodged shards snap to the ray hit point instead of freezing
+  up to a frame short.
+- `selftest.gd`: new check that the live 1/240 s integrator crosses the line of
+  sight at the 600 m zero within 5 mm (`y +0.0004 m`). Zero solver now lands
+  within 0.05 mm at all ranges (`zero 600 m ... y@range 0.0000 m`); subsonic
+  round-trip miss went 9.6 cm -> 0.0 cm; 200 m live shot now reports 657 m/s
+  impact speed (was 501 m/s exit speed).
+

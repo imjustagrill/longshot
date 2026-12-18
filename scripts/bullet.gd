@@ -75,6 +75,9 @@ var _body: MeshInstance3D
 var _cone: MeshInstance3D
 var _cone_mat: ShaderMaterial
 var _chase := false
+# Unspent frame time. Every step is exactly SUBSTEP long, so the trajectory
+# does not depend on frame rate or the slow-motion scale.
+var _accum := 0.0
 # [{"enemy": Node3D, "r": float, "hit": bool}] — one entry per hostile.
 var watchers: Array = []
 
@@ -335,24 +338,33 @@ func set_chase_mode(on: bool) -> void:
 func _process(delta: float) -> void:
 	if not alive:
 		return
-	var remaining := delta
-	while remaining > 0.0 and alive:
-		var dt: float = min(remaining, SUBSTEP)
-		remaining -= dt
-		_advance(dt)
+	_accum = minf(_accum + delta, 0.25)  # cap the backlog after a hitch
+	while _accum >= SUBSTEP and alive:
+		_accum -= SUBSTEP
+		_advance(SUBSTEP)
 
 
 func _wind_at(pos: Vector3) -> Vector3:
 	if wind_time < 0.0:
 		return wind
 	# Same model the HUD and windsocks use, at this round's downrange distance.
-	return Wind.vector_at(wind_time, maxf(start_pos.z - pos.z, 0.0))
+	return Wind.vector_at(wind_time, _downrange(pos))
+
+
+## Horizontal distance travelled along the launch heading. Was start_pos.z -
+## pos.z, which is only right when the shot is fired straight down -Z.
+func _downrange(pos: Vector3) -> float:
+	var h := Vector3(launch_dir.x, 0.0, launch_dir.z)
+	if h.length_squared() < 1e-8:
+		return 0.0
+	return maxf((pos - start_pos).dot(h.normalized()), 0.0)
 
 
 func _advance(dt: float) -> void:
 	var prev := global_position
-	var new_vel := velocity + Ballistics.accel(velocity, _wind_at(prev), drag_k) * dt
-	var next := prev + new_vel * dt
+	var stepped: Array = Ballistics.advance(prev, velocity, _wind_at(prev), dt, drag_k)
+	var next: Vector3 = stepped[0]
+	var new_vel: Vector3 = stepped[1]
 	flight_time += dt
 	var space := get_world_3d().direct_space_state
 	var query := PhysicsRayQueryParameters3D.create(prev, next)
@@ -383,7 +395,11 @@ func _advance(dt: float) -> void:
 	if not hit.is_empty():
 		var hp: Vector3 = hit["position"]
 		var col = hit["collider"]
-		var straight := start_pos + launch_dir * start_pos.distance_to(hp)
+		# Bore-line point at the same distance along the bore as the hit, and
+		# drift along the shooter's right instead of world +X.
+		var straight := start_pos + launch_dir * (hp - start_pos).dot(launch_dir)
+		var right := launch_dir.cross(Vector3.UP)
+		right = right.normalized() if right.length_squared() > 1e-8 else Vector3.RIGHT
 		var result := {
 			"collider": col,
 			"position": hp,
@@ -392,7 +408,7 @@ func _advance(dt: float) -> void:
 			"velocity_vec": new_vel,
 			"time": flight_time,
 			"drop": straight.y - hp.y,
-			"drift": hp.x - straight.x,
+			"drift": (hp - straight).dot(right),
 		}
 		# Penetration: thin targets (plywood, a mild-steel popper) let the round
 		# through. Speed falls exponentially with the path length inside the
@@ -407,8 +423,12 @@ func _advance(dt: float) -> void:
 				global_position = hp + vdir * (path_m + 0.04)
 				velocity = vdir * out_speed
 				result["penetrated"] = true
-				result["velocity"] = out_speed
-				result["velocity_vec"] = velocity
+				# "velocity"/"velocity_vec" stay the IMPACT values: main.gd
+				# uses them for the HUD m/s, topple energy, fragments and hole
+				# size. They were overwritten with the exit speed, so a
+				# pass-through hit under-reported its energy.
+				result["exit_velocity"] = out_speed
+				result["exit_velocity_vec"] = velocity
 				struck.emit(result)
 				if flight_time >= max_life:
 					alive = false

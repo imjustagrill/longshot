@@ -36,6 +36,27 @@ func run() -> void:
 	if float(r200w["x"]) <= 0.0:
 		fails += 1
 
+	# Live-round integrator must agree with the zero solver: step a 600 m zero
+	# shot in bullet.gd's 1/240 s segments and check it crosses the line of
+	# sight within 5 mm at the zero range (the old single Euler step per
+	# segment landed ~3 cm low here).
+	var ang600 := Ballistics.zero_angle(Ballistics.MUZZLE_SPEED, 600.0)
+	var li_p := Vector3.ZERO
+	var li_v := Vector3(0.0, sin(ang600), -cos(ang600)) * Ballistics.MUZZLE_SPEED
+	var li_y := 0.0
+	while true:
+		var li_st: Array = Ballistics.advance(li_p, li_v, Vector3.ZERO, 1.0 / 240.0)
+		var li_np: Vector3 = li_st[0]
+		if -li_np.z >= 600.0:
+			li_y = lerpf(li_p.y, li_np.y, (600.0 + li_p.z) / (li_p.z - li_np.z))
+			break
+		li_p = li_np
+		li_v = li_st[1]
+	print("live integrator at 600 m zero: y %+.4f m" % li_y)
+	if absf(li_y) > 0.005:
+		print("SELFTEST FAIL: live-round integrator disagrees with the zero solver")
+		fails += 1
+
 	await host.get_tree().physics_frame
 	await host.get_tree().process_frame
 	var tgt: Node3D = null

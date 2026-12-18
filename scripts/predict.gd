@@ -20,7 +20,11 @@ static func impact(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vecto
 	var v: Vector3 = dir * speed
 	var t := 0.0
 	while t < max_t:
-		var nxt: Vector3 = p + v * DT
+		# Same integrator as bullet.gd. This used to move with the old velocity
+		# and then update it (explicit Euler at 1/60 s), so the marker sat
+		# 2-9 cm off the real impact point.
+		var stepped: Array = Ballistics.advance(p, v, wind, DT, drag_k)
+		var nxt: Vector3 = stepped[0]
 		var q := PhysicsRayQueryParameters3D.create(p, nxt)
 		q.collision_mask = 1
 		var hit: Dictionary = space.intersect_ray(q)
@@ -28,8 +32,8 @@ static func impact(space: PhysicsDirectSpaceState3D, origin: Vector3, dir: Vecto
 			var col = hit["collider"]
 			var is_target: bool = col != null and (col.has_meta("enemy") or col.has_meta("distance"))
 			return {"hit": true, "pos": hit["position"], "collider": col, "target": is_target, "t": t}
-		p = nxt
-		v += Ballistics.accel(v, wind, drag_k) * DT
+		p = stepped[0]
+		v = stepped[1]
 		t += DT
 		if p.y < -20.0:
 			break

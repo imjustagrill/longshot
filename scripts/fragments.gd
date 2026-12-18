@@ -179,7 +179,10 @@ static func update(host, delta: float) -> void:
 					f["vel"] = v
 					n.quaternion = Quaternion(Vector3.UP, v.normalized())
 				else:
-					# Lodged in the target, the backstop or the ground: stop dead.
+					# Lodged in the target, the backstop or the ground: stop dead
+					# at the contact point (it used to freeze up to one frame of
+					# travel short, floating in front of the surface).
+					n.position = hit["position"]
 					f["vel"] = Vector3.ZERO
 			else:
 				n.position = nxt
