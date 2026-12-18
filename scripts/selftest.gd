@@ -182,8 +182,9 @@ func run() -> void:
 	for e in host.mission_enemies:
 		if is_instance_valid(e) and absf(float(e.distance) - 380.0) < 1.0:
 			en0 = e
-	if en0 == null or host.mission_enemies.size() != 4:
-		print("SELFTEST FAIL: mission did not spawn 4 hostiles (found %d)" % host.mission_enemies.size())
+	# Stage 1 outposts: 4 compound hostiles + 2 at the ridge post + 2 at the farm.
+	if en0 == null or host.mission_enemies.size() != 8:
+		print("SELFTEST FAIL: mission did not spawn 8 hostiles (found %d)" % host.mission_enemies.size())
 		fails += 1
 	else:
 		host.wind = Vector3.ZERO

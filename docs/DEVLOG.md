@@ -756,3 +756,10 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 - Preview: `predict.impact` scales its ray step (<=500) and integrator sub-step (<=6000 micro-steps) with the flight budget so the aiming marker stays cheap at 24 s.
 - Scopes: `Loadout.SCOPES` 8x / 12x / 16x; FOV from a 36 deg apparent eyepiece field: 2*atan(tan(18 deg)/mag) = 4.7 / 3.1 / 2.3 deg (first pass used tan(hip/2)/mag = 8.6 / 5.7 / 4.3 deg and 16x read as ~8x next to a real scope; the old wide/tight pair was ~11x/16x at 6.2/4.2 deg). Q/E cycle, loadout screen has a SCOPE picker, saved as `game/scope` (default 12x). Scope changes do not refill the magazine.
 - Selftest: +1 assertion (zero at 2000 m: |y| < 5 cm, tof >= 7 s).
+
+## Outposts (Stage 1, 2026-12-18)
+- Two new held sites outside the compound walls: a ridge listening post east at (205, -300) - timber shelter with hazard-free fascia, radio table, 9 m signal mast with beacon, crates and drums - and a farm west at (-212, -610) - stone-sided barn with gable roof, door and window, capped silo, a 12 m six-blade wind pump, a 50 m paddock fence line and hay bales.
+- `MISSION_ENEMIES` grows 4 -> 8 (2 per outpost) with four new `MISSION_WALLS` sandbag emplacements so the hostiles use the existing cover/peek AI unchanged; rounds 15 -> 24. Ridge shelter set 12 m behind the marks so cover runs never cross a wall.
+- `MISSION_SITES` + `_nearest_site_dist()` drive the HUD strip, now `OUTPOST %d m` (nearest of compound / ridge post / farm). Start report reads "8 HOSTILES ACROSS 3 OUTPOSTS".
+- Probe: all 8 hostiles have a clear line from the perch eye to head, chest and knees; only the original 540 m and the new farm walker are partly behind their sandbags (same as before).
+- Selftest: the spawn-count assertion follows the new count of 8 (no new assertions).

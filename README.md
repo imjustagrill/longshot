@@ -71,12 +71,15 @@ DirectX 12 / Vulkan capable GPU.
 server at `http://<host>:8765/longshot/` (and through the Cloudflare tunnel).
 It uses the simpler Compatibility renderer, so it looks worse than the .exe.
 
-**Kestrel Valley (the sniper mission) is now open world.** The **KESTREL VALLEY**
+**Kestrel Valley (the sniper mission) is open world.** The **KESTREL VALLEY**
 entry on the boot menu drops you on the perch above the valley: snipe from the
-lip at the four hostiles in the compound, or walk off the spur and down into
-the valley (the whole 1 km x 1.5 km map is walkable, with a jog on `Shift`).
-There is no forced climb and no objectives rail - the compound is the goal and
-the HUD strip tracks your distance to it as you move.
+lip or walk off the spur and down into the valley (the whole 1 km x 1.5 km map
+is walkable, with a jog on `Shift`). Eight hostiles hold three sites: the
+compound (4), a ridge listening post east of the walls with a timber shelter,
+signal mast and sandbag emplacements (2), and a farm west of the walls with a
+barn, silo, wind pump and paddock fence (2). There is no forced climb and no
+objectives rail - the HUD strip tracks the distance to the nearest site as you
+move.
 
 ## Controls
 

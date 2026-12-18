@@ -208,6 +208,20 @@ const MISSION_ENEMIES := [
 	{"dist": 455.0, "x": 18.0, "span": 3.6, "speed": 0.30, "phase": 0.4, "cover": Vector3(21.5, 0.0, -454.15), "cover2": Vector3(14.0, 0.0, -454.15)},
 	{"dist": 540.0, "x": -26.0, "span": 3.2, "speed": 0.26, "phase": 1.9, "cover": Vector3(-22.5, 0.0, -539.15), "cover2": Vector3(-30.0, 0.0, -539.15)},
 	{"dist": 625.0, "x": 14.0, "span": 4.0, "speed": 0.34, "phase": 3.1, "cover": Vector3(17.5, 0.0, -624.15), "cover2": Vector3(10.0, 0.0, -624.15)},
+	# Stage 1 outposts (2026-12-18): the valley is three sites, not one compound.
+	# Ridge listening post east of the walls (x 205, z -300): two hostiles, one
+	# walking the shelter front, one standing to the right.
+	{"dist": 300.0, "x": 205.0, "span": 2.6, "speed": 0.30, "phase": 0.9, "cover": Vector3(208.6, 0.0, -299.15), "cover2": Vector3(201.4, 0.0, -299.15)},
+	{"dist": 306.0, "x": 213.5, "span": 0.0, "speed": 0.0, "phase": 0.0, "cover": Vector3(217.1, 0.0, -305.15), "cover2": Vector3(209.9, 0.0, -305.15)},
+	# Farm west of the walls (x -212, z -610): one walking the yard, one static.
+	{"dist": 610.0, "x": -212.0, "span": 3.0, "speed": 0.28, "phase": 2.2, "cover": Vector3(-208.4, 0.0, -609.15), "cover2": Vector3(-215.6, 0.0, -609.15)},
+	{"dist": 618.0, "x": -220.5, "span": 0.0, "speed": 0.0, "phase": 0.0, "cover": Vector3(-216.9, 0.0, -617.15), "cover2": Vector3(-224.1, 0.0, -617.15)},
+]
+# The three sites the valley mission is fought through, for the HUD distance.
+const MISSION_SITES := [
+	{"name": "KESTREL COMPOUND", "x": 0.0, "z": -455.0},
+	{"name": "RIDGE POST", "x": 205.0, "z": -300.0},
+	{"name": "FARM", "x": -212.0, "z": -625.0},
 ]
 # Concrete blast walls, 1.45 m tall + a 0.06 m cap, 3.0 m wide, thrown up 3.5 m
 # to the RIGHT of each hostile's mark (z = -dist + 1.5). From the 46.4 m perch
@@ -228,6 +242,15 @@ const MISSION_WALLS := [
 	Vector3(14.0, 0.725, -453.5),
 	Vector3(-30.0, 0.725, -538.5),
 	Vector3(10.0, 0.725, -623.5),
+	# Outpost emplacements (Stage 1): same convention, 1.5 m short of the mark.
+	Vector3(208.6, 0.725, -298.5),
+	Vector3(201.4, 0.725, -298.5),
+	Vector3(217.1, 0.725, -304.5),
+	Vector3(209.9, 0.725, -304.5),
+	Vector3(-208.4, 0.725, -608.5),
+	Vector3(-215.6, 0.725, -608.5),
+	Vector3(-216.9, 0.725, -616.5),
+	Vector3(-224.1, 0.725, -616.5),
 ]
 # Mountain map for the mission: the shooter lies on a rock pad at the lip of
 # a spur MISSION_PERCH_H above the valley floor and fires down into a walled
@@ -236,7 +259,7 @@ const MISSION_WALLS := [
 # frozen values, so at 380-625 m the 3-5 degree angle of fall only changes
 # drop along the line of sight by cos(angle) (under 0.4 %), i.e. a few cm.
 const MISSION_PERCH_H := 46.0
-const MISSION_ROUNDS := 15
+const MISSION_ROUNDS := 24
 # Blood + near-miss tuning. Through the scope (FOV 6.2, 720 p) 1 m at 455 m is
 # ~15 px, so a life-size 5 cm blood drop is under one pixel: the mist sphere
 # is drawn 0.30 m (grown 3.2x) and droplets 0.055-0.10 m, the same licence the
@@ -1950,6 +1973,97 @@ func _build_mission_base(r: Node3D) -> void:
 	_jeep_avenue = _base_jeep(r, Vector3(0.0, 0.0, -340.0), 0.0, olive)
 	_jeep_front = _base_jeep(r, Vector3(-140.0, 0.0, -311.0), 180.0, _mm["olive_dk"])
 
+	# Stage 1 outposts: the two sites outside the walls.
+	_build_outposts(r)
+
+
+func _build_outposts(r: Node3D) -> void:
+	# Stage 1 (2026-12-18): outposts. Two small sites outside the compound's
+	# walls, each with its own sandbag emplacements (MISSION_WALLS), a shelter
+	# and one signature prop - a signal mast on the ridge, a barn, silo and wind
+	# pump at the farm. Hostiles come from MISSION_ENEMIES unchanged.
+	var timber: Material = _mm["crate"]
+	var roof_m: Material = _mm["olive_dk"]
+	var dark: Material = _mm["olive_dk"]
+	var concrete_dk: Material = _mm["concrete_dk"]
+
+	# --- Ridge listening post, east of the compound walls ------------------
+	# Shelter sits 12 m behind the two marks so the hostiles stand in front of it
+	# and the run to either sandbag wall never crosses a wall.
+	var o1 := Vector3(205.0, 0.0, -314.0)
+	# Timber shelter open to the valley (+z, toward the perch): two side walls,
+	# back wall on the far side, slab roof with a hazard-painted front edge, and
+	# a radio table inside.
+	_base_box(r, Vector3(0.22, 2.35, 3.4), o1 + Vector3(-2.2, 1.175, 0.0), timber, true, "wood")
+	_base_box(r, Vector3(0.22, 2.35, 3.4), o1 + Vector3(2.2, 1.175, 0.0), timber, true, "wood")
+	_base_box(r, Vector3(4.6, 2.35, 0.22), o1 + Vector3(0.0, 1.175, -1.6), timber, true, "wood")
+	_box(r, Vector3(5.3, 0.18, 4.1), o1 + Vector3(0.0, 2.44, 0.0), roof_m)
+	# Dark fascia instead of hazard paint: the ridge post is a listening post, not a gate.
+	_box(r, Vector3(5.1, 0.26, 0.14), o1 + Vector3(0.0, 2.55, 2.03), dark)
+	_box(r, Vector3(1.5, 0.08, 0.7), o1 + Vector3(-1.5, 0.95, -1.05), timber)
+	for tx in [-2.1, -0.9]:
+		_box(r, Vector3(0.10, 0.92, 0.6), o1 + Vector3(tx, 0.46, -1.05), dark)
+	_box(r, Vector3(0.42, 0.34, 0.30), o1 + Vector3(-1.35, 1.16, -1.0), dark)
+	_cyl(r, 0.02, 1.5, o1 + Vector3(-1.12, 1.75, -1.0), Vector3.ZERO, _mm["metal"])
+	_base_mast(r, o1 + Vector3(3.4, 0.0, 1.2), 9.0)
+	_base_crates(r, o1 + Vector3(-3.7, 0.0, 2.4), 20.0)
+	_base_drums(r, o1 + Vector3(3.8, 0.0, 2.9))
+
+	# --- Farm, west of the compound walls -----------------------------------
+	var o2 := Vector3(-212.0, 0.0, -625.0)
+	# Barn: stone plinth, timber walls, gable roof, dark door and two windows.
+	_base_box(r, Vector3(9.6, 0.5, 6.6), o2 + Vector3(0.0, 0.25, -1.5), concrete_dk, true, "rock")
+	_base_box(r, Vector3(9.2, 3.6, 6.2), o2 + Vector3(0.0, 2.3, -1.5), timber, true, "wood")
+	_base_prism(r, 6.8, 2.3, 9.8, o2 + Vector3(0.0, 5.25, -1.5), roof_m)
+	_box(r, Vector3(2.6, 2.7, 0.14), o2 + Vector3(-2.4, 1.85, 1.68), dark)
+	_box(r, Vector3(2.2, 2.2, 0.10), o2 + Vector3(-2.4, 1.6, 1.72), timber)
+	_box(r, Vector3(0.9, 0.8, 0.12), o2 + Vector3(2.3, 3.1, 1.66), _mm["glass"])
+	_base_box(r, Vector3(0.14, 3.6, 0.14), o2 + Vector3(-2.4, 1.8, 1.78), dark, false)
+	# Silo with a cap and a side pipe.
+	_cyl(r, 1.75, 7.2, Vector3(o2.x + 6.6, 3.6, o2.z - 4.2), Vector3.ZERO, _mm["concrete"])
+	_cyl(r, 2.0, 0.26, Vector3(o2.x + 6.6, 7.35, o2.z - 4.2), Vector3.ZERO, dark)
+	_base_prism(r, 3.6, 1.1, 3.6, Vector3(o2.x + 6.6, 7.5, o2.z - 4.2), roof_m)
+	_cyl(r, 0.18, 5.2, Vector3(o2.x + 5.0, 2.6, o2.z - 2.0), Vector3(0.0, 0.0, 26.0), _mm["metal"])
+	# Wind pump: four legs, head, six-blade wheel facing the valley (+z).
+	var wm := Vector3(o2.x - 11.0, 0.0, o2.z - 15.0)
+	for sx in [-1.0, 1.0]:
+		for sz in [-1.0, 1.0]:
+			_limb(r, wm + Vector3(sx * 1.9, 0.0, sz * 1.9), wm + Vector3(sx * 0.35, 11.2, sz * 0.35), 0.08, 0.05, dark)
+	for lv in [3.6, 7.4]:
+		var lw: float = 1.9 - 1.55 * (lv / 11.2)
+		for sgn in [-1.0, 1.0]:
+			var sd: float = sgn
+			_limb(r, wm + Vector3(-lw, lv, sd * lw), wm + Vector3(lw, lv + 0.25, sd * lw), 0.05, 0.05, dark)
+			_limb(r, wm + Vector3(sd * lw, lv, -lw), wm + Vector3(sd * lw, lv + 0.25, lw), 0.05, 0.05, dark)
+	_box(r, Vector3(0.9, 0.75, 1.35), wm + Vector3(0.0, 11.55, 0.0), dark)
+	_box(r, Vector3(0.10, 0.10, 2.4), wm + Vector3(0.0, 11.5, 1.6), _mm["metal"])
+	_box(r, Vector3(0.06, 0.95, 1.7), wm + Vector3(0.0, 11.75, 2.9), timber)
+	for bi in 6:
+		var ba: float = float(bi) * TAU / 6.0
+		var bpos: Vector3 = wm + Vector3(sin(ba) * 1.55, 11.55 + cos(ba) * 1.55, 0.78)
+		_box(r, Vector3(0.46, 2.7, 0.07), bpos, _mm["metal"], Vector3(0.0, 0.0, -rad_to_deg(ba)))
+	_cyl(r, 0.20, 0.34, wm + Vector3(0.0, 11.55, 0.80), Vector3(90.0, 0.0, 0.0), _mm["metal"])
+	# Paddock fence behind the barn: posts every 5 m with two rails.
+	for fi in 11:
+		_box(r, Vector3(0.14, 1.25, 0.14), Vector3(o2.x - 25.0 + float(fi) * 5.0, 0.62, o2.z - 24.0), timber)
+	for fy in [0.52, 1.0]:
+		_box(r, Vector3(50.0, 0.09, 0.07), Vector3(o2.x - 0.0, fy, o2.z - 24.0), timber)
+	# Hay bales in the yard corner.
+	for hb in [Vector3(o2.x + 2.0, 0.65, o2.z - 8.6), Vector3(o2.x + 2.9, 0.65, o2.z - 8.3), Vector3(o2.x + 2.4, 1.75, o2.z - 8.45)]:
+		var hp: Vector3 = hb
+		var bale := _cyl(r, 0.62, 1.5, hp, Vector3(0.0, 0.0, 90.0), _mm["sand"])
+		bale.rotation_degrees = Vector3(0.0, 12.0, 90.0)
+	_base_drums(r, Vector3(o2.x + 4.6, 0.0, o2.z + 2.4))
+
+
+func _nearest_site_dist() -> float:
+	var best := 1.0e9
+	for st in MISSION_SITES:
+		var sd: Dictionary = st
+		var d: float = Vector2(player.position.x, player.position.z).distance_to(Vector2(float(sd["x"]), float(sd["z"])))
+		best = minf(best, d)
+	return best
+
 
 func _yard_clear(x: float, z: float, half: float) -> bool:
 	# Every hostile must stay readable from the pad (0, 46, 3): a footprint of
@@ -3104,7 +3218,7 @@ func _mission_begin() -> void:
 		en.position = Vector3(float(cfg["x"]), 0.0, -float(cfg["dist"]))
 		en.home = en.position
 		mission_enemies.append(en)
-	last_report = "KESTREL VALLEY  |  FREE ROAM  |  %d HOSTILES HOLD THE COMPOUND  |  %d ROUNDS" % [mission_enemies.size(), ammo + mission_reserve]
+	last_report = "KESTREL VALLEY  |  FREE ROAM  |  %d HOSTILES ACROSS %d OUTPOSTS  |  %d ROUNDS" % [mission_enemies.size(), MISSION_SITES.size(), ammo + mission_reserve]
 	_update_hud()
 
 func _mission_hit(col, pos: Vector3, shot_time: float, drop_cm: float, drift_cm: float, vel: float) -> void:
@@ -3189,7 +3303,7 @@ func _mission_finish(success: bool) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		_was_captured = false
 		menu.open_result(title, mission_score, mission_enemies.size() * 100, body,
-			"OVERWATCH  //  KESTREL VALLEY  //  380-625 m",
+			"OVERWATCH  //  KESTREL VALLEY  //  300-618 m  //  3 SITES",
 			"RETRY MISSION", "mission")
 
 
@@ -4442,8 +4556,9 @@ func _update_hud() -> void:
 		if mission_active:
 			# Distance is measured to the compound centre (z -455): it reads ~455 m
 			# from the perch and falls as the player walks down into the valley.
-			var comp_d: float = Vector2(player.position.x, player.position.z).distance_to(Vector2(0.0, -455.0))
-			hud.stats_label.text = "FREE ROAM  |  HOSTILES %d/%d  |  COMPOUND %d m  |  ROUNDS %d  |  SCORE %d  |  T RESTARTS" % [
+			# Outposts (Stage 1): show the distance to whichever site is nearest.
+			var comp_d: float = _nearest_site_dist()
+			hud.stats_label.text = "FREE ROAM  |  HOSTILES %d/%d  |  OUTPOST %d m  |  ROUNDS %d  |  SCORE %d  |  T RESTARTS" % [
 				mission_kills, mission_enemies.size(), int(round(comp_d)), ammo + mission_reserve, mission_score,
 			]
 		elif course_active:
