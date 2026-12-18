@@ -1,0 +1,48 @@
+name: Selftest
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  selftest:
+    name: Headless selftest
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Install Godot 4.8 (Linux editor binary)
+        run: |
+          curl -fsSL -o godot.zip \
+            "https://github.com/godotengine/godot/releases/download/4.8-stable/Godot_v4.8-stable_linux.x86_64.zip"
+          unzip -o godot.zip -d godot-bin
+          mkdir -p "$HOME/.local/bin"
+          mv godot-bin/Godot_v4.8-stable_linux.x86_64 "$HOME/.local/bin/godot"
+          chmod +x "$HOME/.local/bin/godot"
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          godot --version
+
+      - name: Import project
+        # --import may exit non-zero (or linger) on headless runners for benign
+        # reasons; the selftest step below is the real gate.
+        run: timeout 180s godot --headless --path . --import 2>&1 | tee import.log || true
+
+      - name: Run headless selftest
+        run: |
+          set -o pipefail
+          godot --headless --path . -- --selftest 2>&1 | tee selftest.log
+
+      - name: Check selftest log
+        if: always()
+        run: |
+          if grep -nE 'SCRIPT ERROR|Parse Error|SHADER ERROR' selftest.log; then
+            echo "::error::Godot reported errors in the selftest log"
+            exit 1
+          fi
+          if ! grep -q 'SELFTEST PASS' selftest.log; then
+            echo "::error::SELFTEST PASS not found in selftest log"
+            exit 1
+          fi
+          echo "Selftest log clean and SELFTEST PASS present."
