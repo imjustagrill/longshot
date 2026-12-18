@@ -216,12 +216,18 @@ const MISSION_ENEMIES := [
 	# Farm west of the walls (x -212, z -610): one walking the yard, one static.
 	{"dist": 610.0, "x": -212.0, "span": 3.0, "speed": 0.28, "phase": 2.2, "cover": Vector3(-208.4, 0.0, -609.15), "cover2": Vector3(-215.6, 0.0, -609.15)},
 	{"dist": 618.0, "x": -220.5, "span": 0.0, "speed": 0.0, "phase": 0.0, "cover": Vector3(-216.9, 0.0, -617.15), "cover2": Vector3(-224.1, 0.0, -617.15)},
+	# Third outpost (2026-12-18): the roadblock on the approach track, north-west
+	# of the compound (-140, -244). One hostile walks the boom, one holds the
+	# container end. z is -dist here, so the marks sit on z -244.
+	{"dist": 244.0, "x": -143.0, "span": 2.6, "speed": 0.26, "phase": 1.2, "cover": Vector3(-139.5, 0.0, -243.15), "cover2": Vector3(-147.0, 0.0, -243.15)},
+	{"dist": 244.0, "x": -131.5, "span": 0.0, "speed": 0.0, "phase": 0.0, "cover": Vector3(-128.0, 0.0, -243.15), "cover2": Vector3(-135.5, 0.0, -243.15)},
 ]
 # The three sites the valley mission is fought through, for the HUD distance.
 const MISSION_SITES := [
 	{"name": "KESTREL COMPOUND", "x": 0.0, "z": -455.0},
 	{"name": "RIDGE POST", "x": 205.0, "z": -300.0},
 	{"name": "FARM", "x": -212.0, "z": -625.0},
+	{"name": "ROADBLOCK", "x": -140.0, "z": -244.0},
 ]
 # Concrete blast walls, 1.45 m tall + a 0.06 m cap, 3.0 m wide, thrown up 3.5 m
 # to the RIGHT of each hostile's mark (z = -dist + 1.5). From the 46.4 m perch
@@ -251,6 +257,10 @@ const MISSION_WALLS := [
 	Vector3(-215.6, 0.725, -608.5),
 	Vector3(-216.9, 0.725, -616.5),
 	Vector3(-224.1, 0.725, -616.5),
+	Vector3(-139.5, 0.725, -242.5),
+	Vector3(-147.0, 0.725, -242.5),
+	Vector3(-128.0, 0.725, -242.5),
+	Vector3(-135.5, 0.725, -242.5),
 ]
 # Mountain map for the mission: the shooter lies on a rock pad at the lip of
 # a spur MISSION_PERCH_H above the valley floor and fires down into a walled
@@ -259,7 +269,7 @@ const MISSION_WALLS := [
 # frozen values, so at 380-625 m the 3-5 degree angle of fall only changes
 # drop along the line of sight by cos(angle) (under 0.4 %), i.e. a few cm.
 const MISSION_PERCH_H := 46.0
-const MISSION_ROUNDS := 24
+const MISSION_ROUNDS := 30
 # Blood + near-miss tuning. Through the scope (FOV 6.2, 720 p) 1 m at 455 m is
 # ~15 px, so a life-size 5 cm blood drop is under one pixel: the mist sphere
 # is drawn 0.30 m (grown 3.2x) and droplets 0.055-0.10 m, the same licence the
@@ -1883,8 +1893,11 @@ func _build_mission_base(r: Node3D) -> void:
 	for wp in MISSION_WALLS:
 		_base_sandbags(r, wp)
 		# Ammo crates beside the two nearer posts so they read as sentry posts.
-		if wp.z > -500.0:
-			_base_crates(r, Vector3(wp.x + 2.6, 0.0, wp.z + 0.6), 15.0)
+		# Compound emplacements only (|x| < 40): outpost posts dress themselves,
+		# and an auto crate stack beside them hid the hostile on the mark.
+		if absf(wp.x) < 40.0:
+			if wp.z > -500.0:
+				_base_crates(r, Vector3(wp.x + 2.6, 0.0, wp.z + 0.6), 15.0)
 
 	# ---- yard fill: a working base instead of a grey slab -------------------
 	# The middle of the compound was an empty 96 x 64 m parade ground with the
@@ -1915,7 +1928,8 @@ func _build_mission_base(r: Node3D) -> void:
 	# Clutter and furniture along the avenue: the corridor between the four
 	# sightlines is 15-30 m wide, so this is where the scope actually looks.
 	for wp in MISSION_WALLS:
-		_base_drums(r, Vector3(wp.x - 2.7, 0.0, wp.z + 0.5))
+		if absf(wp.x) < 40.0:
+			_base_drums(r, Vector3(wp.x - 2.7, 0.0, wp.z + 0.5))
 	for cpos in [Vector3(-11.0, 0.0, -424.0), Vector3(3.4, 0.0, -486.0), Vector3(-13.0, 0.0, -572.0), Vector3(6.0, 0.0, -640.0)]:
 		var cp2: Vector3 = cpos
 		if _yard_clear(cp2.x, cp2.z, 1.6):
@@ -2054,6 +2068,50 @@ func _build_outposts(r: Node3D) -> void:
 		var bale := _cyl(r, 0.62, 1.5, hp, Vector3(0.0, 0.0, 90.0), _mm["sand"])
 		bale.rotation_degrees = Vector3(0.0, 12.0, 90.0)
 	_base_drums(r, Vector3(o2.x + 4.6, 0.0, o2.z + 2.4))
+
+	# --- Roadblock on the approach track, north-west of the compound ---------
+	# Gravel track running down the valley, a hazard-striped boom between two
+	# jersey barriers, a guard booth, a container turned strongpoint, a truck,
+	# a jeep, tent, light poles and a flagpole. Marks sit on z -244, the boom 1 m
+	# in front of them and everything solid behind them.
+	var o3 := Vector3(-140.0, 0.0, -244.0)
+	# Track surface: lighter than the compound gravel (0.112) or the road reads
+	# as wet mud from the perch.
+	var track_m: Material = _mat(Color(0.245, 0.212, 0.158), 0.96)
+	_box(r, Vector3(7.5, 0.06, 96.0), Vector3(o3.x, 0.03, o3.z + 6.0), track_m)
+	# Jersey barriers flanking the road closure.
+	_base_box(r, Vector3(0.62, 1.0, 2.4), Vector3(o3.x - 6.4, 0.5, o3.z + 5.4), concrete_dk, true, "rock", Vector3(0.0, 8.0, 0.0))
+	_base_box(r, Vector3(0.62, 1.0, 2.4), Vector3(o3.x + 6.2, 0.5, o3.z + 5.2), concrete_dk, true, "rock", Vector3(0.0, -11.0, 0.0))
+	# Closed boom across the track, 3 m in front of the sandbags: pivot post,
+	# striped arm, counterweight and the rest post on the far shoulder.
+	_cyl(r, 0.13, 1.42, Vector3(o3.x - 1.5, 0.71, o3.z + 5.0), Vector3.ZERO, dark)
+	_box(r, Vector3(7.0, 0.17, 0.17), Vector3(o3.x - 0.05, 1.10, o3.z + 5.0), _mm["hazard"], Vector3(0.0, 0.0, -3.0))
+	_box(r, Vector3(0.52, 0.44, 0.40), Vector3(o3.x - 1.85, 0.82, o3.z + 4.9), dark)
+	_cyl(r, 0.10, 1.16, Vector3(o3.x + 2.85, 0.58, o3.z + 5.0), Vector3.ZERO, dark)
+	# Guard booth on a plinth, window band on the road side, door and a lamp.
+	_base_box(r, Vector3(2.7, 0.22, 2.7), Vector3(o3.x - 9.4, 0.11, o3.z - 2.4), concrete_dk, true, "rock")
+	_base_box(r, Vector3(2.3, 2.45, 2.3), Vector3(o3.x - 9.4, 1.44, o3.z - 2.4), _mm["wall"], true, "rock")
+	_box(r, Vector3(3.0, 0.14, 3.0), Vector3(o3.x - 9.4, 2.74, o3.z - 2.4), roof_m)
+	_box(r, Vector3(1.5, 0.62, 0.10), Vector3(o3.x - 9.4, 1.85, o3.z - 1.24), _mm["glass"])
+	_box(r, Vector3(0.10, 0.62, 1.3), Vector3(o3.x - 8.24, 1.85, o3.z - 2.4), _mm["glass"])
+	_box(r, Vector3(0.86, 1.85, 0.10), Vector3(o3.x - 10.2, 1.14, o3.z - 1.24), dark)
+	var booth_lamp := StandardMaterial3D.new()
+	booth_lamp.albedo_color = Color(0.25, 0.24, 0.20)
+	booth_lamp.emission_enabled = true
+	booth_lamp.emission = Color(1.0, 0.86, 0.60)
+	booth_lamp.emission_energy_multiplier = 0.9
+	_box(r, Vector3(0.3, 0.14, 0.3), Vector3(o3.x - 9.4, 2.52, o3.z - 1.12), booth_lamp)
+	# Container strongpoint behind the right-hand emplacements.
+	_base_container(r, Vector3(o3.x + 7.0, 0.0, o3.z - 5.5), 12.0, _mm["olive"])
+	# Vehicles, tent and poles.
+	_base_truck(r, Vector3(o3.x + 1.4, 0.0, o3.z - 11.0), 194.0, _mm["olive"])
+	_base_jeep(r, Vector3(o3.x - 6.6, 0.0, o3.z + 8.6), 168.0, _mm["olive_dk"])
+	_base_tent(r, Vector3(o3.x - 10.2, 0.0, o3.z - 13.0), 8.0)
+	_base_light_pole(r, Vector3(o3.x - 4.6, 0.0, o3.z + 2.6), 0.0)
+	_base_light_pole(r, Vector3(o3.x + 4.4, 0.0, o3.z - 17.0), 180.0)
+	_base_flagpole(r, Vector3(o3.x - 3.4, 0.0, o3.z + 6.6))
+	_base_drums(r, Vector3(o3.x + 9.6, 0.0, o3.z - 9.6))
+	_base_crates(r, Vector3(o3.x - 8.6, 0.0, o3.z - 8.4), 15.0)
 
 
 func _nearest_site_dist() -> float:
@@ -3303,7 +3361,7 @@ func _mission_finish(success: bool) -> void:
 		Input.set_mouse_mode(Input.MOUSE_MODE_VISIBLE)
 		_was_captured = false
 		menu.open_result(title, mission_score, mission_enemies.size() * 100, body,
-			"OVERWATCH  //  KESTREL VALLEY  //  300-618 m  //  3 SITES",
+			"OVERWATCH  //  KESTREL VALLEY  //  244-645 m  //  4 SITES",
 			"RETRY MISSION", "mission")
 
 

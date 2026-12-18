@@ -74,12 +74,13 @@ It uses the simpler Compatibility renderer, so it looks worse than the .exe.
 **Kestrel Valley (the sniper mission) is open world.** The **KESTREL VALLEY**
 entry on the boot menu drops you on the perch above the valley: snipe from the
 lip or walk off the spur and down into the valley (the whole 1 km x 1.5 km map
-is walkable, with a jog on `Shift`). Eight hostiles hold three sites: the
+is walkable, with a jog on `Shift`). Ten hostiles hold four sites: the
 compound (4), a ridge listening post east of the walls with a timber shelter,
-signal mast and sandbag emplacements (2), and a farm west of the walls with a
-barn, silo, wind pump and paddock fence (2). There is no forced climb and no
-objectives rail - the HUD strip tracks the distance to the nearest site as you
-move.
+signal mast and sandbag emplacements (2), a farm west of the walls with a
+barn, silo, wind pump and paddock fence (2), and a roadblock on the approach
+track north-west of the compound with a closed boom, guard booth, container
+strongpoint, truck and jeep (2). There is no forced climb and no objectives
+rail - the HUD strip tracks the distance to the nearest site as you move.
 
 ## Controls
 
