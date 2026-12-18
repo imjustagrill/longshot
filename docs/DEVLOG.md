@@ -971,3 +971,32 @@ Feature #7 (wind in the foliage) plus the issue #3 foliage perf audit.
 - **Tests**: smoke exit 0; `SELFTEST PASS (fails=0)`. Headless uses the dummy renderer, so it does
   not compile spatial shaders (confirmed with a deliberately broken shader, which printed no
   error); the new shader code and the sway amplitude on screen still need a GPU visual check.
+
+## Held sidearms: credited GLB 1911 and .357 revolver (2026-12-18)
+
+Feature #8 "Real gun models in your hands": the loadout screen already showed the credited
+Mega Weapon Pack GLBs (33291 *Target Pistol* -> `assets/guns/pistol_1911.glb`, 33297 *Magnum
+Revolver* -> `assets/guns/revolver_357.glb`), while the first-person viewmodels on F were still
+procedural boxes in `_build_sidearms()`. Replaced both held models with those GLBs, fitted through
+`GunSkin.build()` exactly as the loadout preview does (AABB-measured fit, yaw 180 so the native +Z
+muzzle points down -Z, stipple/walnut textures, shadows off), inside the existing `Pistol1911` /
+`Revolver` containers and `SideViewmodel` node so visibility swapping in `_loadout_apply()` and
+`_toggle_sidearm()` is unchanged. The procedural rifle and `_side_hand()` glove/sleeve stay; only
+the gun geometry was replaced.
+
+Measured pivots (probe of both GLBs): 1911 merged AABB 0.0495 x 0.1533 x 0.265 m with muzzle +Z
+and named `slide`, `hammer`, `magazine` nodes; revolver 0.0634 x 0.1642 x 0.2467 m with named
+`cylinder`, `hammer` nodes. No asset edits: 0.26 m (1911) and 0.29 m (revolver) fits with centres
+(0, -0.0245, -0.050) / (0, -0.026, -0.079) land the muzzle at z -0.180 / -0.224 (existing
+`side_muzzle`) and the bore at y ~0.027 / 0.032 (vs 0.030 / 0.028 procedural), and the overall
+bounds match the old procedural footprint (1911 z -0.180..+0.080, y -0.100..+0.051). The GLB grips
+sit ~3.5 cm further forward than the old procedural grips, so `_side_hand()` gained an optional
+`gz` offset (-0.035 / -0.038) to keep the palm/fingers/sleeve wrapped round the real grip.
+
+Animations: the 1911 slide is the GLB's own `slide` node (rest offset `side_slide_rest`) slid
+-0.030 m/scale along its local -Z for blowback; the revolver rotates the GLB's `cylinder` node
+about local Z one chamber per shot (`side_cyl_rest`). `_side_reset()` / `_side_reanim_reset()` /
+`_loadout_apply()` restore the measured rest poses instead of zero, and the recoil/dip/aim motion
+on `SideViewmodel` is untouched. Smoke exit 0 clean; selftest `SELFTEST PASS (fails=0)`. Not
+verifiable headless: the exact first-person look (hand-grip fit, sky-env brightness of the GLB
+materials with GunSkin's textures) needs the parent's GPU screenshot pass.
