@@ -492,20 +492,27 @@ func run() -> void:
 	if tm.size() != kinds.size() or not bool(kinds["ply"]["penetrable"]) or bool(kinds["armor"]["penetrable"]) or v_ply <= v_pop or v_pop < 70.0:
 		fails += 1
 		print("SELFTEST FAIL: target kinds / penetration wrong")
-	# Target damage: a steel hit leaves permanent hole/dent/crack nodes parented
-	# to the target, and a .50 punches a bigger hole than a .308.
-	var dmg := Node3D.new()
-	host.add_child(dmg)
-	dmg.set_meta("kind", "armor")
-	host._apply_target_damage(dmg, Vector3(0.0, 1.2, 0.0), "steel", {"mass_g": 9.7})
-	var n308: int = dmg.get_child_count()
-	var r308: float = (dmg.get_child(0).mesh as Mesh).get_aabb().size.x
-	host._apply_target_damage(dmg, Vector3(0.0, 1.2, 0.0), "steel", {"mass_g": 42.0})
-	var r50: float = (dmg.get_child(n308).mesh as Mesh).get_aabb().size.x
-	print("selftest damage: %d nodes per steel hit | mark dia .308 %.3f m, .50 %.3f m" % [n308, r308, r50])
-	if n308 < 4 or r50 <= r308:
+	# Target damage: a hit deletes real cells from the plate, leaves a torn
+	# thickness wall (Core) and a jagged boundary — not a decal.
+	var dpiv := Node3D.new()
+	host.add_child(dpiv)
+	var dplate := MeshInstance3D.new()
+	dplate.material_override = host._mat(Color(0.3, 0.2, 0.1), 0.9)
+	dplate.set_meta("pk", "plate")
+	dplate.set_meta("size", Vector3(0.4, 0.4, 0.05))
+	dplate.set_meta("holes", [])
+	dplate.set_meta("spall", 1.0)
+	dplate.set_meta("core_mat", host._mat(Color(0.8, 0.7, 0.5), 0.9))
+	dpiv.add_child(dplate)
+	host.Pierce.rebuild(dplate)
+	var tri0: int = (dplate.mesh as Mesh).get_faces().size()
+	var ncut: int = host.Pierce.add_hit(dpiv, Vector3(0.0, 0.0, 0.1), 0.06, false, 0.0, 1.3)
+	var tri1: int = (dplate.mesh as Mesh).get_faces().size()
+	var gapped: bool = tri1 < tri0 and dplate.has_node("Core")
+	print("selftest damage: through-hole cut %d part(s) | plate tris %d -> %d, core %s" % [ncut, tri0, tri1, str(dplate.has_node("Core"))])
+	if ncut != 1 or not gapped:
 		fails += 1
-		print("SELFTEST FAIL: target damage marks missing or not mass-scaled")
-	dmg.queue_free()
+		print("SELFTEST FAIL: impact did not remove real plate geometry")
+	dpiv.queue_free()
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	host.get_tree().quit(0 if fails == 0 else 1)

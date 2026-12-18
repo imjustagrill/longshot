@@ -15,6 +15,7 @@ const Shaders := preload("res://scripts/shaders.gd")
 const Fx := preload("res://scripts/fx.gd")
 const Fragments := preload("res://scripts/fragments.gd")
 const Lookahead := preload("res://scripts/predict.gd")
+const Pierce := preload("res://scripts/pierce.gd")
 const Selftest := preload("res://scripts/selftest.gd")
 const Loadout := preload("res://scripts/loadout.gd")
 const GunSkin := preload("res://scripts/gun_skin.gd")
@@ -37,10 +38,10 @@ const TARGET_KINDS := {
 	500.0: "popper", 600.0: "concrete", 700.0: "armor", 800.0: "concrete",
 }
 const TARGET_KIND_DEFS := {
-	"ply": {"label": "PLYWOOD", "mass": 5.0, "thick": 0.060, "penetrable": true, "pen_mm": 25.0, "pen_k": 4.0, "pen_min": 70.0, "surface": "wood", "topple": 0.0, "color": Color(0.56, 0.42, 0.25), "rough": 0.86, "metal": 0.0},
-	"popper": {"label": "STEEL POPPER", "mass": 9.0, "thick": 0.040, "penetrable": true, "pen_mm": 3.0, "pen_k": 90.0, "pen_min": 70.0, "surface": "steel", "topple": 0.0, "color": Color(0.30, 0.35, 0.30), "rough": 0.55, "metal": 0.55},
-	"armor": {"label": "ARMOR PLATE", "mass": 40.0, "thick": 0.140, "penetrable": false, "pen_mm": 20.0, "pen_k": 0.0, "pen_min": 9999.0, "surface": "steel", "topple": 2200.0, "color": Color(0.095, 0.105, 0.115), "rough": 0.58, "metal": 0.75},
-	"concrete": {"label": "CONCRETE", "mass": 55.0, "thick": 0.160, "penetrable": false, "pen_mm": 80.0, "pen_k": 0.0, "pen_min": 9999.0, "surface": "rock", "topple": 3500.0, "color": Color(0.54, 0.53, 0.49), "rough": 0.95, "metal": 0.0},
+	"ply": {"label": "PLYWOOD", "mass": 5.0, "thick": 0.060, "penetrable": true, "pen_mm": 25.0, "pen_k": 4.0, "pen_min": 70.0, "surface": "wood", "topple": 0.0, "color": Color(0.42, 0.31, 0.18), "rough": 0.86, "metal": 0.0},
+	"popper": {"label": "STEEL POPPER", "mass": 9.0, "thick": 0.040, "penetrable": true, "pen_mm": 3.0, "pen_k": 90.0, "pen_min": 70.0, "surface": "steel", "topple": 0.0, "color": Color(0.24, 0.29, 0.24), "rough": 0.55, "metal": 0.55},
+	"armor": {"label": "ARMOR PLATE", "mass": 40.0, "thick": 0.140, "penetrable": false, "pen_mm": 20.0, "pen_k": 0.0, "pen_min": 9999.0, "surface": "steel", "topple": 2200.0, "color": Color(0.075, 0.085, 0.095), "rough": 0.58, "metal": 0.75},
+	"concrete": {"label": "CONCRETE", "mass": 55.0, "thick": 0.160, "penetrable": false, "pen_mm": 80.0, "pen_k": 0.0, "pen_min": 9999.0, "surface": "rock", "topple": 3500.0, "color": Color(0.42, 0.41, 0.38), "rough": 0.95, "metal": 0.0},
 }
 # 62 deg instead of 75: at 75 the 100 m silhouette was only 10 px tall at
 # 720p and the opening frame read as empty grass and sky.
@@ -509,12 +510,26 @@ func _ball(parent: Node, radius: float, pos: Vector3, mat: Material, scl: Vector
 	return mi
 
 
-func _plate_box(parent: Node, size: Vector3, pos: Vector3, mat: Material, edge: Material) -> void:
-	# A slightly larger dark plate 5 cm behind the steel silhouette acts as a
+func _plate_box(parent: Node, size: Vector3, pos: Vector3, mat: Material, edge: Material, core: Material) -> void:
+	# A slightly larger dark plate 5 cm behind the silhouette acts as a
 	# painted border, so the beige target separates from the pale sky even at
-	# 800 m where it is only a few pixels wide.
-	_box(parent, Vector3(size.x + 0.055, size.y + 0.055, 0.07), Vector3(pos.x, pos.y, pos.z - 0.052), edge)
-	_box(parent, size, pos, mat)
+	# 800 m. Both are subdivided Pierce parts: a hit deletes real cells and
+	# builds the torn wall through the thickness instead of painting a disc.
+	var esize := Vector3(size.x + 0.055, size.y + 0.055, 0.07)
+	# The backing plate is cut 1.5x wider than the skin so the opening reads
+	# as a real see-through hole instead of a deep tunnel.
+	for def in [[esize, Vector3(pos.x, pos.y, pos.z - 0.052), edge, 1.5], [size, pos, mat, 1.0]]:
+		var pm := MeshInstance3D.new()
+		pm.material_override = def[2]
+		pm.position = def[1]
+		pm.set_meta("pk", "plate")
+		pm.set_meta("size", def[0])
+		pm.set_meta("holes", [])
+		pm.set_meta("spall", 1.0)
+		pm.set_meta("hmul", def[3])
+		pm.set_meta("core_mat", core)
+		parent.add_child(pm)
+		Pierce.rebuild(pm)
 
 
 func _build_range() -> void:
@@ -1992,13 +2007,21 @@ func _make_target(dist: float) -> Node3D:
 	bodies.append(_add_target_collider(t, t, Vector3(0.95, 0.08, 0.55), Vector3(0.0, 0.04, 0.0), dist, "LEGS"))
 	_box(pivot, Vector3(0.08, 0.86, 0.08), Vector3(0.0, 0.48, 0.0), metal)
 	var edge := _mat(Color(0.07, 0.075, 0.08), 0.68, 0.35)
-	_plate_box(pivot, Vector3(0.20, 0.84, pk), Vector3(-0.16, 0.50, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.20, 0.84, pk), Vector3(0.16, 0.50, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.64, 0.70, pk), Vector3(0.0, 1.24, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.80, 0.20, pk), Vector3(0.0, 1.48, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.14, 0.52, pk), Vector3(-0.44, 1.22, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.14, 0.52, pk), Vector3(0.44, 1.22, 0.02), plate, edge)
-	_plate_box(pivot, Vector3(0.27, 0.30, pk), Vector3(0.0, 1.71, 0.02), plate, edge)
+	# Torn-through material at the hole wall: raw pale plywood, bright sheared
+	# steel, grey aggregate concrete.
+	var core_col := Color(0.86, 0.73, 0.50)
+	if str(kdef["surface"]) == "steel":
+		core_col = Color(0.66, 0.68, 0.72)
+	elif str(kdef["surface"]) == "rock":
+		core_col = Color(0.62, 0.61, 0.57)
+	var core := _flat_mat(core_col, 0.72, 0.4 if str(kdef["surface"]) == "steel" else 0.0)
+	_plate_box(pivot, Vector3(0.20, 0.84, pk), Vector3(-0.16, 0.50, 0.02), plate, edge, core)
+	_plate_box(pivot, Vector3(0.20, 0.84, pk), Vector3(0.16, 0.50, 0.02), plate, edge, core)
+	_plate_box(pivot, Vector3(0.64, 0.70, pk), Vector3(0.0, 1.24, 0.02), plate, edge, core)
+	_plate_box(pivot, Vector3(0.80, 0.20, pk), Vector3(0.0, 1.48, 0.02), plate, edge, core)
+	_plate_box(pivot, Vector3(0.14, 0.52, pk), Vector3(-0.44, 1.22, 0.02), plate, edge, core)
+	_plate_box(pivot, Vector3(0.14, 0.52, pk), Vector3(0.44, 1.22, 0.02), plate, edge, core)
+	_plate_box(pivot, Vector3(0.27, 0.30, pk), Vector3(0.0, 1.71, 0.02), plate, edge, core)
 
 	# Layered scoring rings on the chest, facing the shooter (+Z): alternating
 	# white/black rings with a red centre and a dark bullseye, instead of one
@@ -2013,21 +2036,21 @@ func _make_target(dist: float) -> Node3D:
 		[0.092, 0.008, 0.096, red],
 		[0.024, 0.008, 0.100, black],
 	]
+	# Ring layers are Pierce discs too, so a hole punched through the chest also
+	# removes the painted rings around it (real torn paper/board, not a decal).
 	for layer in layers:
-		var ring := CylinderMesh.new()
 		var rr: float = layer[0]
 		var th: float = layer[1]
 		var zz: float = layer[2]
-		ring.top_radius = rr
-		ring.bottom_radius = rr
-		ring.height = th
-		ring.radial_segments = 28
 		var rm := MeshInstance3D.new()
-		rm.mesh = ring
 		rm.material_override = layer[3]
-		rm.rotation_degrees = Vector3(90.0, 0.0, 0.0)
 		rm.position = Vector3(0.0, TARGET_Y, zz)
+		rm.set_meta("pk", "disc")
+		rm.set_meta("radius", rr)
+		rm.set_meta("thick", th)
+		rm.set_meta("holes", [])
 		pivot.add_child(rm)
+		Pierce.rebuild(rm)
 
 	# Earth backstop behind the silhouette: gives the plate contrast and
 	# catches misses instead of letting them vanish into the grass.
@@ -3866,13 +3889,13 @@ func _enemy_shot(en) -> void:
 
 
 func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_def: Dictionary) -> void:
-	# Permanent local damage where the round struck, parented to the plate
-	# pivot so it tips over with the target and stacks across shots. Radii are
-	# exaggerated from the 8 mm bullet because at 100-800 m the scope only
-	# gives the chest ~34 px, and the marks are mostly dark (torn hole, peeled
-	# metal, splinter shadows) so they contrast with the pale bullseye rings.
-	# Edges are jittered polygons, not cylinders: a perfect circle read as a
-	# painted dot through the scope. Size scales with cuberoot of bullet mass.
+	# Real impact geometry via Pierce: cells of the struck plate, its backing
+	# plate and the painted rings are deleted inside an irregular torn outline
+	# and a wall of raw material is built through the plate thickness, so the
+	# backdrop or sky is genuinely visible through the opening. Penetrable
+	# plates get a through-hole; armour and concrete get a recessed jagged
+	# crater. Radius is exaggerated from the 8 mm bullet so it still reads at
+	# 100-800 m (chest ~34 px in the scope) and scales with cuberoot bullet mass.
 	if hit_root == null or not is_instance_valid(hit_root):
 		return
 	var piv: Node3D = hit_root
@@ -3880,60 +3903,23 @@ func _apply_target_damage(hit_root: Node3D, pos: Vector3, surface: String, gun_d
 		piv = hit_root.get_meta("pivot")
 	var kind: String = str(hit_root.get_meta("kind", "armor"))
 	var kdef: Dictionary = TARGET_KIND_DEFS.get(kind, TARGET_KIND_DEFS["armor"])
-	var r: float = 0.17 * pow(maxf(float(gun_def.get("mass_g", 9.7)), 1.0) / 9.7, 1.0 / 3.0)
+	var r: float = 0.080 * pow(maxf(float(gun_def.get("mass_g", 9.7)), 1.0) / 9.7, 1.0 / 3.0)
 	var lp: Vector3 = piv.to_local(pos)
-	# Colliders sit proud of the visible plates; snap the mark onto the front
-	# face, and in front of the painted chest rings (top at z = 0.104) so the
-	# damage is never buried under the bullseye.
-	lp.z = maxf(0.02 + float(kdef["thick"]) * 0.5, 0.104) + 0.005
-	var dark := _flat_mat(Color(0.012, 0.012, 0.015), 0.95, 0.0)
-	# Backing torn rim first (behind), hole in front of it.
-	if surface == "steel":
-		var bare := _flat_mat(Color(0.56, 0.58, 0.62), 0.34, 0.85)
-		var lip := _flat_mat(Color(0.11, 0.12, 0.14), 0.60, 0.5)
-		_jagged_disc(piv, lp, r * 1.38, 0.26, bare, -0.004)
-		_jagged_disc(piv, lp, r * 1.06, 0.22, lip, -0.003)
-	elif surface == "wood":
-		var pale := _flat_mat(Color(0.88, 0.76, 0.53), 0.88, 0.0)
-		var shade := _flat_mat(Color(0.24, 0.17, 0.10), 0.92, 0.0)
-		_jagged_disc(piv, lp, r * 1.42, 0.34, pale, -0.004)
-		_jagged_disc(piv, lp, r * 1.12, 0.28, shade, -0.003)
-	else:
-		var dustc := _flat_mat(Color(0.60, 0.59, 0.56), 0.95, 0.0)
-		var shad := _flat_mat(Color(0.24, 0.23, 0.22), 0.95, 0.0)
-		_jagged_disc(piv, lp, r * 1.58, 0.36, dustc, -0.005)
-		_jagged_disc(piv, lp, r * 1.12, 0.30, shad, -0.003)
-	_jagged_disc(piv, lp, r * 0.92, 0.24, dark, 0.0)
-	if surface == "steel":
-		# Peeled petals of bare plate bent toward the shooter (3D tilt so they
-		# catch light and cast onto the dark hole), plus hairline cracks.
-		var bare2 := _flat_mat(Color(0.64, 0.66, 0.70), 0.30, 0.9)
-		for i in 8:
-			var a: float = TAU * float(i) / 8.0 + randf_range(-0.3, 0.3)
-			_petal(piv, lp, r * 0.72, a, r * randf_range(0.5, 0.95), r * randf_range(0.26, 0.46), randf_range(0.35, 1.05), bare2, -0.002)
-		for i in 6:
-			var a2: float = TAU * float(i) / 6.0 + randf_range(-0.4, 0.4)
-			var c := lp + Vector3(cos(a2), sin(a2), 0.0) * r * randf_range(1.35, 1.6) + Vector3(0, 0, -0.006)
-			_box(piv, Vector3(r * randf_range(0.7, 1.4), r * 0.09, 0.004), c, dark, Vector3(0, 0, rad_to_deg(a2) + randf_range(-8.0, 8.0)))
-	elif surface == "wood":
-		# Torn splinters standing proud of the face at mixed angles; pale chips
-		# over dark shadowed ones so the hole edge looks split, not drawn.
+	var thick: float = float(kdef["thick"])
+	var blind: bool = not bool(kdef["penetrable"])
+	var depth: float = minf(thick * 0.55, r * 1.1) if blind else 0.0
+	var spall: float = 1.35 if surface == "wood" else (1.10 if surface == "steel" else 1.18)
+	var cut: int = Pierce.add_hit(piv, lp, r, blind, depth, spall)
+	# Loose splinters still hinged on the rim: the hole itself is geometry, but
+	# torn strips hanging off the edge sell the break at close range.
+	if cut > 0 and surface == "wood":
 		var pale2 := _flat_mat(Color(0.92, 0.81, 0.60), 0.88, 0.0)
 		var shade2 := _flat_mat(Color(0.27, 0.19, 0.11), 0.92, 0.0)
-		for i in 10:
-			var a3: float = TAU * float(i) / 10.0 + randf_range(-0.28, 0.28)
-			var col := pale2 if i % 2 == 0 else shade2
-			_petal(piv, lp, r * 0.70, a3, r * randf_range(0.6, 1.25), r * randf_range(0.16, 0.30), randf_range(0.15, 0.7), col, -0.001)
+		var c0 := Vector3(lp.x, lp.y, 0.02 + thick * 0.5)
 		for i in 5:
-			var a4: float = randf_range(0.0, TAU)
-			var c2 := lp + Vector3(cos(a4), sin(a4), 0.0) * r * randf_range(1.4, 1.75) + Vector3(0, 0, -0.006)
-			_box(piv, Vector3(r * randf_range(0.9, 1.7), r * 0.12, 0.004), c2, dark, Vector3(0, 0, rad_to_deg(a4) + randf_range(-15.0, 15.0)))
-	else:
-		for i in 6:
-			var a5: float = randf_range(0.0, TAU)
-			var c3 := lp + Vector3(cos(a5), sin(a5), 0.0) * r * randf_range(1.55, 1.95) + Vector3(0, 0, -0.006)
-			_box(piv, Vector3(r * randf_range(1.0, 1.9), r * 0.13, 0.004), c3, dark, Vector3(0, 0, rad_to_deg(a5) + randf_range(-20.0, 20.0)))
-
+			var a3: float = TAU * float(i) / 5.0 + randf_range(-0.3, 0.3)
+			var col := pale2 if i % 2 == 0 else shade2
+			_petal(piv, c0, r * randf_range(1.20, 1.40), a3, r * randf_range(0.45, 0.85), r * randf_range(0.10, 0.18), randf_range(0.25, 0.7), col, 0.0)
 
 func _flat_mat(color: Color, roughness: float = 0.92, metallic: float = 0.0) -> StandardMaterial3D:
 	# Flat mark material: double-sided because petals tilt and the jagged discs
@@ -3941,28 +3927,6 @@ func _flat_mat(color: Color, roughness: float = 0.92, metallic: float = 0.0) -> 
 	var m := _mat(color, roughness, metallic)
 	m.cull_mode = BaseMaterial3D.CULL_DISABLED
 	return m
-
-
-func _jagged_disc(piv: Node3D, center: Vector3, radius: float, jag: float, mat: Material, z: float, segs: int = 18) -> MeshInstance3D:
-	# Irregular torn-edged disc as a triangle fan with jittered radii.
-	var st := SurfaceTool.new()
-	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var pts: Array = []
-	for i in segs:
-		var a: float = TAU * float(i) / float(segs)
-		var rr: float = radius * (1.0 + randf_range(-jag, jag))
-		pts.append(Vector3(cos(a) * rr, sin(a) * rr, 0.0))
-	for i in segs:
-		st.set_normal(Vector3(0, 0, 1))
-		st.add_vertex(Vector3.ZERO)
-		st.add_vertex(pts[i])
-		st.add_vertex(pts[(i + 1) % segs])
-	var mi := MeshInstance3D.new()
-	mi.mesh = st.commit()
-	mi.material_override = mat
-	mi.position = center + Vector3(0, 0, z)
-	piv.add_child(mi)
-	return mi
 
 
 func _petal(piv: Node3D, center: Vector3, hinge: float, ang: float, length: float, width: float, tilt: float, mat: Material, z: float) -> void:
