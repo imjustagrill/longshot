@@ -710,3 +710,11 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 
 ## Vapor cone v2 (2026-12-18)
 - User screenshot: the cone read as a solid white glass funnel with a bright hard outline. Shader now refracts the scene behind it (screen texture), peaks just inside the silhouette and fades to zero on it, fades at both ends, and adds only faint scrolling condensation wisps.
+
+## Impact physics pass + reactive props (2026-12-18)
+- New `scripts/impact.gd`: one material table (dirt, rock, steel, wood, body, water, glass) used for every surface in the game: critical ricochet angle, speed kept, restitution, scatter, penetration depth.
+- Ricochets: shallow hits skip off dirt (~7 deg), rock (~15), steel (~22) with speed loss, scatter and 4x tumble drag; max 2 skips. Procedural ricochet whine.
+- Thin non-target things (posts, props, base walls) are shot through by measured thickness and exponential speed decay; ground and rock stop the round.
+- Trees and rocks now have colliders (wood / rock) on both maps; before, rounds passed through them.
+- `scripts/props.gd`: 37 reactive props: bottles (shatter), water jugs (burst), tin cans (fly and tumble), melons (splat), swinging steel gongs (150/350/500/700 m), oil drums (rock). Reset after 12 s. Some placed around the mission base.
+- Selftest: +2 checks (material model, props present).

@@ -19,6 +19,7 @@ const Pierce := preload("res://scripts/pierce.gd")
 const Selftest := preload("res://scripts/selftest.gd")
 const Loadout := preload("res://scripts/loadout.gd")
 const GunSkin := preload("res://scripts/gun_skin.gd")
+const Props := preload("res://scripts/props.gd")
 
 
 const TARGET_DISTS := [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0, 800.0]
@@ -75,6 +76,12 @@ var flash_root: Node3D
 var flash_light: OmniLight3D
 var casings: Array = []
 var fragments: Array = []
+# Reactive props (props.gd) and the range-only colliders (trees, rocks, props)
+# that _set_mission_map turns off when the mountain map is up.
+var props: Array = []
+var _range_solids: Array = []
+var sfx_ricochet: AudioStreamPlayer
+var sfx_glass: AudioStreamPlayer
 var _recoil_age := -1.0
 var _flash_t := 0.0
 var _eject_done := true
@@ -700,7 +707,7 @@ func _build_range() -> void:
 		var tx := side * rng.randf_range(22.0, 165.0)
 		var tz := -rng.randf_range(20.0, 980.0)
 		var kind := 0 if (i % 5 != 0) else 1
-		_add_tree(rw, kind, Vector3(tx, 0.0, tz), rng.randf_range(1.0, 1.85), trunk_mat, leaf_mats, rng)
+		_add_tree(rw, kind, Vector3(tx, 0.0, tz), rng.randf_range(1.0, 1.85), trunk_mat, leaf_mats, rng, _range_solids)
 	# Low bushes just off the mown lane so the mid-ground is not bare.
 	for i in 44:
 		var bside := -1.0 if (i % 2 == 0) else 1.0
@@ -713,7 +720,8 @@ func _build_range() -> void:
 		var rx := rng.randf_range(4.2, 13.0) * (-1.0 if (i % 2 == 0) else 1.0)
 		var rz := -rng.randf_range(3.0, 120.0)
 		var size := Vector3(rng.randf_range(0.30, 0.85), rng.randf_range(0.18, 0.42), rng.randf_range(0.30, 0.85))
-		_add_rock(rw, Vector3(rx, size.y * 0.32, rz), size, stone_mats[i % 2], rng.randf() * TAU)
+		_add_rock(rw, Vector3(rx, size.y * 0.32, rz), size, stone_mats[i % 2], rng.randf() * TAU, _range_solids)
+	_add_range_props(rw)
 
 	# Two layered ridge lines around the horizon. Fog and distance turn the far
 	# one blue-grey; the near one stays dark green, replacing the old pyramids.
@@ -733,6 +741,42 @@ func _build_range() -> void:
 		grass_sh.code = Shaders.GRASS_SHADER
 		grass_mat.shader = grass_sh
 		_build_grass_tufts(grass_mat)
+
+
+func _add_range_props(rw: Node3D) -> void:
+	# More things to shoot at (2026-12-18): plinking props off the target lane
+	# (x = 0 carries the plates, signs sit at +-8.15), close bottles/cans for
+	# warm-up, jugs and melons mid-range, swinging gongs out to 700 m.
+	var rows := [
+		[25.0, -1.0, ["bottle", "bottle", "bottle"]], [25.0, 1.0, ["can", "can", "can"]],
+		[50.0, -1.0, ["melon", "jug"]], [50.0, 1.0, ["bottle", "can"]],
+		[100.0, -1.0, ["jug", "bottle"]], [100.0, 1.0, ["melon", "can"]],
+		[200.0, -1.0, ["bottle", "jug"]], [200.0, 1.0, ["melon"]],
+		[300.0, 1.0, ["jug", "melon"]],
+	]
+	for row in rows:
+		var dz: float = row[0]
+		var sd: float = row[1]
+		var ks: Array = row[2]
+		for i in ks.size():
+			Props.add(self, rw, ks[i], Vector3(sd * (3.0 + 0.6 * i), 0.0, -dz + 0.3), _range_solids, 1.0)
+	for g in [[150.0, -4.6], [350.0, 4.6], [500.0, -4.6], [700.0, 4.6]]:
+		Props.add(self, rw, "gong", Vector3(g[1], 0.0, -g[0] + 0.3), _range_solids)
+	for dd in [[400.0, -5.2], [400.0, 5.2], [600.0, -5.2]]:
+		Props.add(self, rw, "drum", Vector3(dd[1], 0.0, -dd[0]), _range_solids)
+
+
+func _add_mission_props(r: Node3D) -> void:
+	# Mission base clutter that reacts like the range props. Colliders start
+	# off (layer 0) with the rest of the base and come on with the map.
+	for d in [Vector3(-123.0, 0.0, -621.0), Vector3(-122.2, 0.0, -621.8), Vector3(-123.3, 0.0, -622.6)]:
+		Props.add(self, r, "drum", d, _base_solids, 0.0, false)
+	Props.add(self, r, "bottle", Vector3(-123.0, 0.88, -621.0), _base_solids, 0.0, false)
+	Props.add(self, r, "can", Vector3(-122.2, 0.88, -621.8), _base_solids, 0.0, false)
+	for x in [82.0, 86.5, 91.0, 97.0]:
+		Props.add(self, r, "can" if int(x) % 2 == 0 else "bottle", Vector3(x, 1.2, -662.0), _base_solids, 0.0, false)
+	Props.add(self, r, "jug", Vector3(-85.0, 0.0, -557.0), _base_solids, 0.0, false)
+	Props.add(self, r, "jug", Vector3(-84.4, 0.0, -557.3), _base_solids, 0.0, false)
 
 
 func _add_bag(parent: Node, pos: Vector3, yaw: float, mat: Material, scale_f: float = 1.0) -> void:
@@ -1005,12 +1049,29 @@ func _leaf_card_mesh(kind: int, rng: RandomNumberGenerator) -> ArrayMesh:
 	return st.commit()
 
 
-func _add_tree(parent: Node, kind: int, pos: Vector3, scale_f: float, trunk_mat: Material, leaf_mats: Array, rng: RandomNumberGenerator) -> void:
+func _add_tree(parent: Node, kind: int, pos: Vector3, scale_f: float, trunk_mat: Material, leaf_mats: Array, rng: RandomNumberGenerator, solids = null) -> void:
 	var root := Node3D.new()
 	root.position = pos
 	root.scale = Vector3.ONE * scale_f
 	root.rotation.y = rng.randf() * TAU
 	parent.add_child(root)
+	# Trunk collider (impact pass): trees used to be ghosts a round flew
+	# straight through. Wood surface, so it thunks, chips and can be shot
+	# through only near the thin top. Bushes pass no `solids` and stay soft.
+	if solids != null:
+		var tb := StaticBody3D.new()
+		tb.collision_layer = 1 if solids == _range_solids else 0
+		tb.collision_mask = 0
+		tb.set_meta("surface", "wood")
+		var tcs := CollisionShape3D.new()
+		var tsh := CylinderShape3D.new()
+		tsh.radius = 0.14 if kind == 0 else 0.19
+		tsh.height = 3.4 if kind == 0 else 4.1
+		tcs.shape = tsh
+		tb.add_child(tcs)
+		root.add_child(tb)
+		tb.position = Vector3(0.0, tsh.height * 0.5, 0.0)
+		solids.append(tb)
 	var lm: Material = leaf_mats[rng.randi() % leaf_mats.size()]
 	if kind == 0:
 		# Conifer: six overlapping skirts of shrinking radius, alternating greens
@@ -1060,7 +1121,7 @@ func _add_tree(parent: Node, kind: int, pos: Vector3, scale_f: float, trunk_mat:
 	root.add_child(cnode)
 
 
-func _add_rock(parent: Node, pos: Vector3, size: Vector3, mat: Material, yaw: float) -> void:
+func _add_rock(parent: Node, pos: Vector3, size: Vector3, mat: Material, yaw: float, solids = null) -> void:
 	var sp := SphereMesh.new()
 	sp.radius = 1.0
 	sp.height = 2.0
@@ -1075,6 +1136,25 @@ func _add_rock(parent: Node, pos: Vector3, size: Vector3, mat: Material, yaw: fl
 	mi.scale = size
 	mi.rotation.y = yaw
 	parent.add_child(mi)
+	# Rock collider (impact pass): convex hull of the scaled sphere so shallow
+	# hits skip off and steep ones spark/chip instead of passing through.
+	if solids != null:
+		var pts := PackedVector3Array()
+		for v in sp.get_mesh_arrays()[Mesh.ARRAY_VERTEX]:
+			pts.append(Vector3(v) * size)
+		var rb := StaticBody3D.new()
+		rb.collision_layer = 1 if solids == _range_solids else 0
+		rb.collision_mask = 0
+		rb.set_meta("surface", "rock")
+		var rcs := CollisionShape3D.new()
+		var cps := ConvexPolygonShape3D.new()
+		cps.points = pts
+		rcs.shape = cps
+		rb.add_child(rcs)
+		parent.add_child(rb)
+		rb.position = pos
+		rb.rotation.y = yaw
+		solids.append(rb)
 
 
 func _make_tuft_mesh(rng: RandomNumberGenerator) -> ArrayMesh:
@@ -1589,6 +1669,7 @@ func _build_mission_base(r: Node3D) -> void:
 	_cyl(r, 0.28, 38.0, Vector3(90.0, 1.4, -621.0), Vector3(0.0, 0.0, 90.0), _mm["metal"])
 	_cyl(r, 0.28, 22.0, Vector3(72.0, 1.4, -639.0), Vector3(90.0, 0.0, 0.0), _mm["metal"])
 
+	_add_mission_props(r)
 	# Motor pool: stacked shipping containers at the back left.
 	_base_container(r, Vector3(-128.0, 0.0, -612.0), 0.0, _mm["blue"])
 	_base_container(r, Vector3(-128.0, 0.0, -615.8), 0.0, _mm["red"])
@@ -1875,7 +1956,7 @@ func _build_mission_vegetation(r: Node3D) -> void:
 			continue
 		# Valley walls now start at |x| = 240, so trees there climb the slope.
 		var kind := 0 if rng.randf() < 0.82 else 1
-		_add_tree(r, kind, Vector3(tx, _mission_height(tx, tz), tz), rng.randf_range(1.0, 2.1), trunk_mat, leaf_mats, rng)
+		_add_tree(r, kind, Vector3(tx, _mission_height(tx, tz), tz), rng.randf_range(1.0, 2.1), trunk_mat, leaf_mats, rng, _base_solids)
 		placed += 1
 	# Scrub along the spur flanks.
 	for i in 70:
@@ -1893,7 +1974,7 @@ func _build_mission_vegetation(r: Node3D) -> void:
 	for i in 36:
 		var cx := rng.randf_range(24.0, 108.0) * (-1.0 if (i % 2 == 0) else 1.0)
 		var cz := rng.randf_range(16.0, 156.0)
-		_add_tree(r, 0, Vector3(cx, _mission_height(cx, cz), cz), rng.randf_range(0.60, 1.25), trunk_mat, leaf_mats, rng)
+		_add_tree(r, 0, Vector3(cx, _mission_height(cx, cz), cz), rng.randf_range(0.60, 1.25), trunk_mat, leaf_mats, rng, _base_solids)
 	# Conifers climbing the valley walls, under the shader's forest belt (the
 	# shader stops painting forest above ~140 m, so nothing stands on the snow).
 	for i in 90:
@@ -1902,21 +1983,21 @@ func _build_mission_vegetation(r: Node3D) -> void:
 		var fy := _mission_height(fx, fz)
 		if fy > 128.0 or fy < 2.0:
 			continue
-		_add_tree(r, 0, Vector3(fx, fy, fz), rng.randf_range(1.5, 2.6), trunk_mat, leaf_mats, rng)
+		_add_tree(r, 0, Vector3(fx, fy, fz), rng.randf_range(1.5, 2.6), trunk_mat, leaf_mats, rng, _base_solids)
 	for i in 30:
 		var gx2 := rng.randf_range(-250.0, 250.0)
 		var gz2 := rng.randf_range(-970.0, -840.0)
 		var gy2 := _mission_height(gx2, gz2)
 		if gy2 > 128.0:
 			continue
-		_add_tree(r, 0, Vector3(gx2, gy2, gz2), rng.randf_range(1.5, 2.6), trunk_mat, leaf_mats, rng)
+		_add_tree(r, 0, Vector3(gx2, gy2, gz2), rng.randf_range(1.5, 2.6), trunk_mat, leaf_mats, rng, _base_solids)
 	# Boulders on the cliff and spur shoulders: never within 9 m of the lane,
 	# so they cannot sit in the 6-degree cone of fire from the perch.
 	for i in 34:
 		var bx := rng.randf_range(9.0, 46.0) * (-1.0 if (i % 2 == 0) else 1.0)
 		var bz := rng.randf_range(-120.0, 4.0)
 		var sz := Vector3(rng.randf_range(1.0, 3.2), rng.randf_range(0.8, 2.4), rng.randf_range(1.0, 3.2))
-		_add_rock(r, Vector3(bx, _mission_height(bx, bz) + sz.y * 0.25, bz), sz, stone[i % 2], rng.randf() * TAU)
+		_add_rock(r, Vector3(bx, _mission_height(bx, bz) + sz.y * 0.25, bz), sz, stone[i % 2], rng.randf() * TAU, _base_solids)
 	# A few boulders on the valley floor outside the wall.
 	for i in 30:
 		var gx := rng.randf_range(-240.0, 240.0)
@@ -1926,7 +2007,7 @@ func _build_mission_vegetation(r: Node3D) -> void:
 		if gz > -300.0 and absf(gx) < 80.0:
 			continue
 		var gs := Vector3(rng.randf_range(1.2, 3.6), rng.randf_range(0.7, 2.0), rng.randf_range(1.2, 3.6))
-		_add_rock(r, Vector3(gx, gs.y * 0.3, gz), gs, stone[(i + 1) % 2], rng.randf() * TAU)
+		_add_rock(r, Vector3(gx, gs.y * 0.3, gz), gs, stone[(i + 1) % 2], rng.randf() * TAU, _base_solids)
 
 
 func _build_mission_grass(r: Node3D) -> void:
@@ -2049,6 +2130,15 @@ func _set_mission_map(on: bool) -> void:
 	for b in _base_solids:
 		if is_instance_valid(b):
 			b.collision_layer = 1 if on else 0
+	for b in _range_solids:
+		if is_instance_valid(b):
+			b.collision_layer = 0 if on else 1
+	# Props: mark which map they belong to is live, then put back anything
+	# broken/knocked so a hidden prop never keeps an invisible collider.
+	for p in props:
+		if is_instance_valid(p):
+			p.set_meta("on", p.collision_layer != 0)
+			Props.reset(p)
 	if player != null:
 		if on:
 			# The pad lip: the mesh under the capsule settles at y ~ 46.3, so the
@@ -2978,6 +3068,17 @@ func _setup_audio() -> void:
 	sfx_impact_dirt = _audio_player("res://assets/audio/impact_dirt.wav", -10.0)
 	sfx_impact_wood = _audio_player("res://assets/audio/impact_wood.wav", -9.0)
 	sfx_impact_rock = _audio_player("res://assets/audio/impact_rock.wav", -8.0)
+	# Procedural (props.gd), no new asset files: ricochet whine, glass break.
+	sfx_ricochet = AudioStreamPlayer.new()
+	sfx_ricochet.stream = Props.make_whine()
+	sfx_ricochet.volume_db = -9.0
+	sfx_ricochet.set_meta("base_db", -9.0)
+	add_child(sfx_ricochet)
+	sfx_glass = AudioStreamPlayer.new()
+	sfx_glass.stream = Props.make_shatter()
+	sfx_glass.volume_db = -7.0
+	sfx_glass.set_meta("base_db", -7.0)
+	add_child(sfx_glass)
 
 
 func _audio_player(path: String, db: float) -> AudioStreamPlayer:
@@ -3060,6 +3161,7 @@ func _process(delta: float) -> void:
 		hud.reticle.hit_t = maxf(0.0, hud.reticle.hit_t - delta)
 	Fx.update_impacts(self, delta)
 	Fragments.update(self, delta)
+	Props.update(self, delta)
 	if not test_mode:
 		_update_impact_marker()
 	_update_casings(delta)
@@ -3763,7 +3865,9 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 	# that stopped here leaves the projectile list. The chase camera still ends
 	# on the first strike either way.
 	var penet := bool(result.get("penetrated", false))
-	if not penet:
+	# A ricochet keeps flying too (impact.gd); it just never scores again.
+	var skip := bool(result.get("ricochet", false))
+	if not penet and not skip:
 		projectiles.erase(b)
 	Engine.time_scale = 1.0
 	_bullet_cam_delay_until = 0
@@ -3781,12 +3885,12 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 		if col != null and col.has_meta("enemy"):
 			# A body hit is a dull thud, not the steel ring of a plate.
 			surf = "dirt"
-		elif col != null and col.has_meta("surface"):
-			# Target kinds carry their own surface (wood, steel, rock).
-			surf = str(col.get_meta("surface"))
-		elif col != null and col.has_meta("distance"):
-			surf = "steel"
+		else:
+			# bullet.gd resolves every collider (targets, trees, rocks, props,
+			# walls, bare ground = dirt) with the same rule.
+			surf = str(result.get("surface", BulletScript.surface_of(col)))
 		var ip: AudioStreamPlayer = sfx_impact_steel
+		var pitch := 1.0
 		# Physics-based fragmentation: the round's mass and kinetic energy drive
 		# how many shards, how big and how fast they fly (see fragments.gd).
 		Fragments.spawn(self, pos, result["normal"], result.get("velocity_vec", Vector3.ZERO), float(gun_def.get("mass_g", 9.7)) * 0.001, surf, float(ammo_def.get("frag", 1.0)))
@@ -3796,10 +3900,24 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			ip = sfx_impact_wood
 		elif surf == "rock":
 			ip = sfx_impact_rock
+		elif surf == "glass":
+			ip = sfx_glass
+		elif surf == "water" or surf == "body":
+			# Wet slap: the dirt thud pitched up reads as a burst jug / melon.
+			ip = sfx_impact_dirt
+			pitch = 1.35
+		if col != null and col.has_meta("prop"):
+			var pk := str(col.get_meta("prop"))
+			pitch *= 1.7 if pk == "can" else (0.55 if pk == "gong" else 1.0)
+		if skip and sfx_ricochet != null:
+			# The whine is what sells a skip: pitch follows the speed kept.
+			sfx_ricochet.pitch_scale = clampf(float(result.get("exit_velocity", 400.0)) / 500.0, 0.7, 1.3)
+			sfx_ricochet.volume_db = float(sfx_ricochet.get_meta("base_db")) + linear_to_db(clampf(120.0 / maxf(pos.distance_to(cam.global_position), 120.0), 0.22, 1.0))
+			sfx_ricochet.play()
 		if ip != null:
 			# Reuse pitch jitter so repeated hits on the same plate/mound do not
 			# sound identical.
-			ip.pitch_scale = 0.94 + randf() * 0.12
+			ip.pitch_scale = (0.94 + randf() * 0.12) * pitch
 			# Scale loudness with range: an 800 m plate strike was as loud as a
 			# 100 m one. Flat for the first 120 m, then -1/r to 0.22 at 800 m
 			# (-13 dB), keeping far hits audible without matching a close clang.
@@ -3807,6 +3925,8 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			var atten: float = linear_to_db(clampf(120.0 / maxf(hit_dist, 120.0), 0.22, 1.0))
 			ip.volume_db = float(ip.get_meta("base_db")) + atten
 			ip.play()
+	if col != null and col.has_meta("prop") and is_instance_valid(col):
+		Props.hit(self, col, pos, result.get("velocity_vec", Vector3.ZERO), result.get("exit_velocity_vec", Vector3.ZERO), float(gun_def.get("mass_g", 9.7)) * 0.001)
 	# A penetrating round reports the strike, flies on and reports whatever it
 	# hits next. Only its first strike may score, count a miss, or resolve a
 	# course shot; later strikes are just the exit spray / backstop thump.
@@ -3875,7 +3995,16 @@ func _on_bullet_struck(result: Dictionary, b) -> void:
 			gd, shot_time, drop_cm, drift_cm,
 		]
 		last_hit_summary = "MISS"
-		_spawn_marker(pos, "dirt")
+		if col != null and col.has_meta("prop"):
+			# Plinking a prop is not a plate hit, but say what was hit.
+			var pl: String = str(Props.KINDS.get(str(col.get_meta("prop")), {}).get("label", "PROP"))
+			last_report = "%s  |  %.0f m  |  TOF %.2f s  |  DROP %.0f cm  |  DRIFT %+.0f cm" % [pl, gd, shot_time, drop_cm, drift_cm]
+			last_hit_summary = pl
+		else:
+			# Mark the real material now that trees/rocks/walls are solid.
+			_spawn_marker(pos, surf if surf in ["rock", "wood", "steel"] else "dirt")
+		if skip:
+			last_report += "  |  RICOCHET"
 		if mission_active and _mission_shot_pending:
 			mission_misses += 1
 			_mission_shot_pending = false

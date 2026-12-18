@@ -33,6 +33,12 @@ static func surface_params(surface: String) -> Dictionary:
 			return {"frac": 0.34, "cone": 0.80, "speed": 0.34, "count": 8, "bias": 1.1, "hot": 0.0}
 		"wood":
 			return {"frac": 0.36, "cone": 0.60, "speed": 0.26, "count": 7, "bias": 1.0, "hot": 0.0}
+		# Props (impact pass): glass and water are mostly the prop's own mass
+		# flying, so a wide, many-piece cone.
+		"glass":
+			return {"frac": 0.60, "cone": 1.00, "speed": 0.30, "count": 14, "bias": 0.4, "hot": 0.0}
+		"water":
+			return {"frac": 0.50, "cone": 1.00, "speed": 0.22, "count": 12, "bias": 0.3, "hot": 0.0}
 		"body":
 			return {"frac": 0.62, "cone": 0.95, "speed": 0.32, "count": 8, "bias": 0.7, "hot": 0.0}
 		_:
@@ -68,7 +74,7 @@ static func burst(normal: Vector3, incoming: Vector3, mass: float, surface: Stri
 	var ref: Vector3 = Vector3.UP if absf(nrm.dot(Vector3.UP)) < 0.9 else Vector3.RIGHT
 	var tx: Vector3 = nrm.cross(ref).normalized()
 	var ty: Vector3 = nrm.cross(tx).normalized()
-	var soft: bool = surface == "dirt" or surface == "body" or surface == "wood"
+	var soft: bool = surface == "dirt" or surface == "body" or surface == "wood" or surface == "water"
 	var e_frag: float = energy * frac * float(sp["speed"])
 	var out: Array = []
 	for i in n:
@@ -127,6 +133,10 @@ static func spawn(host, pos: Vector3, normal: Vector3, incoming: Vector3, mass: 
 			mat.emission_energy_multiplier = 2.4
 		elif surface == "body":
 			mat.albedo_color = Color(0.42, 0.06, 0.05, 1.0)
+		elif surface == "glass":
+			mat.albedo_color = Color(0.55, 0.85, 0.60, 0.75)
+		elif surface == "water":
+			mat.albedo_color = Color(0.80, 0.90, 1.00, 0.55)
 		else:
 			mat.albedo_color = Color(0.46, 0.39, 0.29, 1.0)
 		mi.material_override = mat

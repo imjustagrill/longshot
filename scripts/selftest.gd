@@ -552,5 +552,23 @@ func run() -> void:
 		fails += 1
 		print("SELFTEST FAIL: impact did not remove real plate geometry")
 	dpiv.queue_free()
+	# Material impacts (impact.gd): a 3 deg skim off dirt and a 10 deg hit on
+	# steel ricochet, a square hit never does; the skip leaves above the
+	# surface slower than it came in; 19 mm plywood passes, 30 cm rock stops.
+	var IM = preload("res://scripts/impact.gd")
+	var up := Vector3.UP
+	var v3 := Vector3(0.0, -sin(deg_to_rad(3.0)), -cos(deg_to_rad(3.0))) * 780.0
+	var v10 := Vector3(0.0, -sin(deg_to_rad(10.0)), -cos(deg_to_rad(10.0))) * 780.0
+	var rv: Vector3 = IM.ricochet_velocity(v3, up, "dirt", 0.5, 0.5)
+	var ply_out: float = IM.exit_speed(780.0, "wood", 0.019)
+	var rock_out: float = IM.exit_speed(780.0, "rock", 0.30)
+	print("selftest impact: dirt skip %.0f m/s climb %.1f deg | ply exits %.0f m/s | rock exits %.0f" % [rv.length(), rad_to_deg(asin(rv.normalized().y)), ply_out, rock_out])
+	if not IM.ricochets(v3, up, "dirt", 0.0) or not IM.ricochets(v10, up, "steel", 0.0) or IM.ricochets(Vector3(0, -780, 0), up, "steel", 1.0) \
+			or rv.y <= 0.0 or rv.length() >= 780.0 or ply_out < 600.0 or rock_out > 0.0:
+		fails += 1
+		print("SELFTEST FAIL: material impact model wrong")
+	if host.props.size() < 20:
+		fails += 1
+		print("SELFTEST FAIL: props missing (%d)" % host.props.size())
 	print("SELFTEST %s (fails=%d)" % ["PASS" if fails == 0 else "FAIL", fails])
 	host.get_tree().quit(0 if fails == 0 else 1)

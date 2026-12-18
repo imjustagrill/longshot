@@ -7,6 +7,7 @@ extends Node3D
 
 const Ballistics := preload("res://scripts/ballistics.gd")
 const Wind := preload("res://scripts/wind.gd")
+const Impact := preload("res://scripts/impact.gd")
 
 signal struck(result: Dictionary)
 signal expired
@@ -90,6 +91,8 @@ var _chase := false
 var _accum := 0.0
 # [{"enemy": Node3D, "r": float, "hit": bool}] — one entry per hostile.
 var watchers: Array = []
+# Ricochets so far (Impact.MAX_RICOCHETS caps it; a third skip is noise).
+var ricochet_count := 0
 
 
 func setup(origin: Vector3, dir: Vector3, speed: float, wind_vec: Vector3, time_snapshot: float = -1.0, drag: float = -1.0) -> void:
@@ -424,6 +427,37 @@ func _advance(dt: float) -> void:
 		# through. Speed falls exponentially with the path length inside the
 		# material; if enough speed is left, the round exits the far face with
 		# the remaining energy and keeps flying to hit whatever is behind.
+		# Material response for every surface, not just targets (impact pass
+		# 2026-12-18): shallow hits on dirt/rock/steel/water skip off, thin
+		# wood/steel/glass/water props are shot through, the rest stop the round.
+		var surf := surface_of(col)
+		result["surface"] = surf
+		if col != null and not bool(col.get_meta("penetrable", false)) and not col.has_meta("enemy") \
+				and ricochet_count < Impact.MAX_RICOCHETS \
+				and Impact.ricochets(new_vel, hit["normal"], surf, randf()):
+			ricochet_count += 1
+			velocity = Impact.ricochet_velocity(new_vel, hit["normal"], surf, randf(), randf())
+			global_position = hp + Vector3(hit["normal"]) * 0.03
+			# Deformed and tumbling after the skip: far more drag (keyholing).
+			drag_k *= Impact.TUMBLE_DRAG
+			result["ricochet"] = true
+			result["exit_velocity"] = velocity.length()
+			result["exit_velocity_vec"] = velocity
+			struck.emit(result)
+			return
+		if col != null and not col.has_meta("penetrable") and not col.has_meta("enemy") \
+				and not col.has_meta("distance") and surf != "dirt" and surf != "rock":
+			var gdir: Vector3 = new_vel.normalized()
+			var thick: float = _thickness(space, col, hp, gdir, float(Impact.mat(surf)["pen_m"]))
+			var g_out: float = Impact.exit_speed(new_vel.length(), surf, thick) if thick >= 0.0 else 0.0
+			if g_out > 0.0:
+				global_position = hp + gdir * (thick + 0.04)
+				velocity = gdir * g_out
+				result["penetrated"] = true
+				result["exit_velocity"] = g_out
+				result["exit_velocity_vec"] = velocity
+				struck.emit(result)
+				return
 		if col != null and bool(col.get_meta("penetrable", false)):
 			var vdir: Vector3 = new_vel.normalized()
 			var cos_i: float = maxf(absf(vdir.dot(hit["normal"])), 0.3)
@@ -504,3 +538,37 @@ func _finish() -> void:
 	if _body != null:
 		_body.visible = false
 	queue_free()
+
+
+## Surface name for a collider; bare colliders (the ground) are dirt.
+static func surface_of(col) -> String:
+	if col == null:
+		return "dirt"
+	if col.has_meta("enemy"):
+		return "body"
+	if col.has_meta("surface"):
+		return str(col.get_meta("surface"))
+	if col.has_meta("distance"):
+		return "steel"
+	return "dirt"
+
+
+## Material thickness along `dir` from entry point `hp`: cast back from just
+## past the deepest possible exit toward the entry and take the first face of
+## the same collider. -1 if the round could never get through.
+func _thickness(space: PhysicsDirectSpaceState3D, col, hp: Vector3, dir: Vector3, max_m: float) -> float:
+	var far := hp + dir * (max_m + 0.02)
+	var excl: Array[RID] = []
+	for _i in 4:
+		var q := PhysicsRayQueryParameters3D.create(far, hp + dir * 0.001)
+		q.collision_mask = 1
+		q.exclude = excl
+		var h := space.intersect_ray(q)
+		if h.is_empty():
+			# Started inside the same solid and never found its back face.
+			return -1.0
+		if h["collider"] == col:
+			return hp.distance_to(h["position"])
+		excl.append(h["rid"])
+	return -1.0
+
