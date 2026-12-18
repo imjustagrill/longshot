@@ -2406,6 +2406,7 @@ func _spawn_player() -> void:
 	var glove_mat := _mat(Color(0.048, 0.040, 0.032), 0.88, 0.0)
 	var sleeve_mat := _mat(Color(0.072, 0.086, 0.056), 0.95, 0.0)
 	var cuff_mat := _mat(Color(0.045, 0.052, 0.034), 0.92, 0.0)
+	var arm_n0 := viewmodel.get_child_count()
 	# Left palm under the fore-end, fingers curled up its camera-side face.
 	_ball(viewmodel, 0.060, Vector3(-0.010, -0.176, -0.475), glove_mat, Vector3(0.95, 0.70, 1.12))
 	for i in 4:
@@ -2413,6 +2414,10 @@ func _spawn_player() -> void:
 		lf.rotation_degrees = Vector3(4.0, 0.0, -5.0 + float(i) * 2.0)
 	_limb(viewmodel, Vector3(-0.012, -0.200, -0.405), Vector3(-0.420, -1.000, 0.020), 0.088, 0.135, sleeve_mat)
 	_limb(viewmodel, Vector3(-0.018, -0.215, -0.385), Vector3(-0.055, -0.285, -0.330), 0.096, 0.104, cuff_mat)
+	# Tag the left hand/arm so the menu's loadout preview copies only the
+	# rifle (v120 capture showed the sleeve hanging under the Kestrel).
+	for ai in range(arm_n0, viewmodel.get_child_count()):
+		viewmodel.get_child(ai).set_meta("arm", true)
 	# Right palm wrapped on the grip, fingers on its camera side. The whole
 	# hand lives under one pivot so it can travel to the bolt knob and to the
 	# magazine during their animations.

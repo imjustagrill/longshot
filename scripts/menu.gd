@@ -50,10 +50,26 @@ var _fs_btn: Button
 var _vol_btn: Button
 var _sens_btn: Button
 var _pause_title: Label
-var _gun_btn: Button
-var _ammo_btn: Button
-var _supp_btn: Button
 var _loadout_info: Label
+var _loadout_root: Control
+var _lo_return := "main"
+var _lo_gun_btns: Array = []
+var _lo_ammo_btns: Array = []
+var _lo_supp_btn: Button
+var _lo_name: Label
+var _lo_note: Label
+var _lo_ammo_desc: Label
+var _lo_bars := {}
+var _main_lo_name: Label
+var _preview_vp: SubViewport
+var _preview_pivot: Node3D
+var _preview_key := ""
+var _preview_t := 0.0
+const AMMO_DESC := {
+	"match": "Full velocity, lowest drag. The accurate long-range default.",
+	"subsonic": "Fixed 320 m/s, no sonic crack. Big drop; pair with the suppressor.",
+	"hp": "8 % slower with more drag, but body hits drop targets outright.",
+}
 
 
 func _ready() -> void:
@@ -218,12 +234,14 @@ func _build() -> void:
 	_build_settings(_settings_root)
 	_controls_root = _screen_root()
 	_build_controls(_controls_root)
+	_loadout_root = _screen_root()
+	_build_loadout(_loadout_root)
 	_result_root = _screen_root()
 	_build_result(_result_root)
 
 	# Footer belongs to the boot screen only; over the pause card it read as
 	# background bleed-through.
-	_label(_main_root, Vector2(600, 646), "LONGSHOT RANGE  ·  GODOT 4.8 WEB BUILD", 13, Color(0.62, 0.68, 0.68, 0.75))
+	_label(_main_root, Vector2(600, 646), "LONGSHOT RANGE  ·  EARLY TEST BUILD", 13, Color(0.62, 0.68, 0.68, 0.75))
 	_label(_main_root, Vector2(600, 668), "Real projectile  ·  gravity  ·  quadratic drag  ·  crosswind  ·  zeroing solver", 13, Color(0.62, 0.68, 0.68, 0.62))
 	_label(_main_root, Vector2(600, 690), "Audio (CC0, Freesound): Zott820 — bolt cycle  ·  AugustSandberg — reload", 12, Color(0.62, 0.68, 0.68, 0.62))
 
@@ -252,8 +270,10 @@ func _build_main(p: Control) -> void:
 	body.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	body.size = Vector2(430, 110)
 
+	# Six buttons now (LOADOUT added): 330 + 6*46 + 5*8 = 646, clear of the
+	# control hint moved to y=662.
 	var box := VBoxContainer.new()
-	box.position = Vector2(64, 356)
+	box.position = Vector2(64, 330)
 	box.size = Vector2(380, 0)
 	box.add_theme_constant_override("separation", 8)
 	p.add_child(box)
@@ -266,6 +286,9 @@ func _build_main(p: Control) -> void:
 	var mission := _button("SNIPER MISSION", false)
 	mission.pressed.connect(func(): mission_pressed.emit())
 	box.add_child(mission)
+	var lo_btn := _button("LOADOUT", false)
+	lo_btn.pressed.connect(func(): _open_loadout("main"))
+	box.add_child(lo_btn)
 	var settings := _button("SETTINGS", false)
 	settings.pressed.connect(func(): _open_sub("settings", "main"))
 	box.add_child(settings)
@@ -274,7 +297,7 @@ func _build_main(p: Control) -> void:
 	box.add_child(controls)
 
 	# Quiet control hint in the empty lower-left, aligned with the cards.
-	_label(p, Vector2(66, 648), "SPACE fire  ·  RMB scope  ·  Wheel zero  ·  R reload  ·  Esc pause", 13, Color(0.62, 0.68, 0.68, 0.75))
+	_label(p, Vector2(66, 662), "SPACE fire  ·  RMB scope  ·  Wheel zero  ·  R reload  ·  Esc pause", 13, Color(0.62, 0.68, 0.68, 0.75))
 
 	# Right-hand column: one brief card over one loadout card, on a scrim so
 	# the 3D range behind no longer competes with the text. The old version
@@ -297,8 +320,10 @@ func _build_main(p: Control) -> void:
 	n3.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n3.size = Vector2(584, 80)
 
-	# Loadout strip under the brief: pick rifle, ammunition and the
-	# suppressor before entering. 1-5 / C / X do the same in the field.
+	# Loadout summary card. The old inline strip had a sizing bug (size set
+	# before custom_minimum_size, so the 288 px half buttons stayed 380 px and
+	# SUPPRESSOR spilled past the card edge, v118 capture); picking gear now
+	# lives on its own LOADOUT screen and this card just shows the current kit.
 	var lo := Panel.new()
 	lo.position = Vector2(600, 416)
 	lo.size = Vector2(640, 212)
@@ -306,33 +331,14 @@ func _build_main(p: Control) -> void:
 	lo.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.78), Color(0.72, 0.65, 0.46, 0.45)))
 	p.add_child(lo)
 	_label(p, Vector2(628, 430), "LOADOUT", 18, Color(0.95, 0.88, 0.68))
-	_label(p, Vector2(940, 434), "Keys 1–5 · C · X in the field", 13, Color(0.62, 0.68, 0.68, 0.85))
-	_gun_btn = _button("", false)
-	_gun_btn.position = Vector2(628, 486)
-	_gun_btn.size = Vector2(584, 44)
-	_gun_btn.custom_minimum_size = Vector2(584, 44)
-	_gun_btn.pressed.connect(_cycle_gun)
-	p.add_child(_gun_btn)
-	_ammo_btn = _button("", false)
-	_ammo_btn.position = Vector2(628, 540)
-	_ammo_btn.size = Vector2(288, 44)
-	_ammo_btn.custom_minimum_size = Vector2(288, 44)
-	# 15 pt + clip_text so the two half-width buttons always stay inside the
-	# card's 640 px width whatever the label length.
-	_ammo_btn.add_theme_font_size_override("font_size", 15)
-	_ammo_btn.pressed.connect(_cycle_ammo)
-	p.add_child(_ammo_btn)
-	_supp_btn = _button("", false)
-	_supp_btn.position = Vector2(924, 540)
-	_supp_btn.size = Vector2(288, 44)
-	_supp_btn.custom_minimum_size = Vector2(288, 44)
-	_supp_btn.add_theme_font_size_override("font_size", 15)
-	_ammo_btn.clip_text = true
-	_supp_btn.clip_text = true
-	_supp_btn.pressed.connect(_toggle_supp)
-	p.add_child(_supp_btn)
-	_loadout_info = _label(p, Vector2(628, 592), "", 14, Color(0.78, 0.84, 0.82))
-	_loadout_info.size = Vector2(584, 22)
+	_main_lo_name = _label(p, Vector2(628, 464), "", 26, Color(0.97, 0.94, 0.84))
+	_loadout_info = _label(p, Vector2(628, 504), "", 15, Color(0.78, 0.84, 0.82))
+	_loadout_info.size = Vector2(584, 44)
+	_loadout_info.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	var change := _button("CHANGE LOADOUT", true, 584.0, 44.0)
+	change.position = Vector2(628, 566)
+	change.pressed.connect(func(): _open_loadout("main"))
+	p.add_child(change)
 	_refresh_loadout_labels()
 
 
@@ -366,6 +372,10 @@ func _build_pause(p: Control) -> void:
 	var restart := _button("RESTART RANGE", false)
 	restart.pressed.connect(func(): restart_pressed.emit())
 	box.add_child(restart)
+	# 132 + 6*46 + 5*10 = 458, inside the 486 px card.
+	var lo_btn := _button("LOADOUT", false)
+	lo_btn.pressed.connect(func(): _open_loadout("pause"))
+	box.add_child(lo_btn)
 	var settings := _button("SETTINGS", false)
 	settings.pressed.connect(func(): _open_sub("settings", "pause"))
 	box.add_child(settings)
@@ -541,6 +551,9 @@ func _show_screen(which: String) -> void:
 	_settings_root.visible = which == "settings"
 	_controls_root.visible = which == "controls"
 	_result_root.visible = which == "result"
+	_loadout_root.visible = which == "loadout"
+	if _preview_vp != null:
+		_preview_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS if which == "loadout" else SubViewport.UPDATE_DISABLED
 	if which == "settings":
 		_refresh_setting_labels()
 	elif which == "main":
@@ -569,19 +582,260 @@ func _toggle_supp() -> void:
 
 
 func _refresh_loadout_labels() -> void:
-	if _gun_btn == null:
-		return
 	var g: Dictionary = LoadoutScript.gun(int(values["gun"]))
 	var a: Dictionary = LoadoutScript.ammo(int(values["ammo"]))
-	_gun_btn.text = "RIFLE   %s   ·   %d m/s   ·   %d rounds" % [
-		str(g["name"]), int(round(LoadoutScript.speed(g, a))), int(g["mag"]),
-	]
-	_ammo_btn.text = "AMMO   %s" % str(a["name"])
-	_supp_btn.text = "SUPPRESSOR  %s" % ("ON" if bool(values["supp"]) else "OFF")
-	if _loadout_info != null:
-		_loadout_info.text = "%s  |  %s" % [
-			str(g["note"]), "subsonic 320 m/s, no sonic crack" if bool(a["dry"]) else str(a["name"]).to_lower(),
+	var spd := LoadoutScript.speed(g, a)
+	var supp := bool(values["supp"])
+	if _main_lo_name != null:
+		_main_lo_name.text = str(g["name"])
+		_loadout_info.text = "%s ammo  ·  suppressor %s  ·  %d m/s  ·  %d rounds\n%s" % [
+			str(a["name"]).capitalize(), "on" if supp else "off", int(round(spd)), int(g["mag"]), str(g["note"]),
 		]
+	if _lo_name == null:
+		return
+	var gi := posmod(int(values["gun"]), LoadoutScript.GUNS.size())
+	for i in _lo_gun_btns.size():
+		_set_selected(_lo_gun_btns[i], i == gi)
+	var ai := posmod(int(values["ammo"]), LoadoutScript.AMMOS.size())
+	for i in _lo_ammo_btns.size():
+		_set_selected(_lo_ammo_btns[i], i == ai)
+	_set_selected(_lo_supp_btn, supp)
+	_lo_supp_btn.text = "SUPPRESSOR   ·   %s" % ("FITTED" if supp else "NONE")
+	_lo_name.text = str(g["name"])
+	_lo_note.text = str(g["note"])
+	_lo_ammo_desc.text = str(AMMO_DESC.get(str(a["id"]), ""))
+	# Bars: 0..1 against the spread of the five rifles. Power is muzzle energy
+	# (sqrt so the .50 doesn't flatten the rest), x1.3 for hollow points.
+	var energy := sqrt(float(g["mass_g"]) * spd * spd / (42.0 * 850.0 * 850.0))
+	if int(a["power"]) > 1:
+		energy *= 1.3
+	_set_bar("VELOCITY", spd / 1000.0, "%d m/s" % int(round(spd)))
+	_set_bar("POWER", energy, "%d%%" % int(round(clampf(energy, 0.0, 1.0) * 100.0)))
+	_set_bar("CAPACITY", float(g["mag"]) / 10.0, "%d rds" % int(g["mag"]))
+	_set_bar("ACTION", (1.8 - float(g["bolt"])) / 1.45, "SEMI-AUTO" if bool(g["auto"]) else "%.2f s bolt" % float(g["bolt"]))
+	_set_bar("RELOAD", (3.4 - float(g["reload"])) / 2.0, "%.1f s" % float(g["reload"]))
+	_update_preview(g)
+
+
+func _set_selected(b: Button, on: bool) -> void:
+	if on:
+		b.add_theme_stylebox_override("normal", _flat_style(Color(0.22, 0.17, 0.07, 0.92), Color(0.96, 0.78, 0.42, 0.95)))
+		b.add_theme_stylebox_override("hover", _flat_style(Color(0.30, 0.23, 0.09, 0.96), Color(1.0, 0.86, 0.52, 1.0)))
+	else:
+		b.add_theme_stylebox_override("normal", _flat_style(Color(0.05, 0.075, 0.085, 0.82), Color(0.55, 0.52, 0.42, 0.60)))
+		b.add_theme_stylebox_override("hover", _flat_style(Color(0.09, 0.12, 0.13, 0.92), Color(0.95, 0.86, 0.62, 0.9)))
+
+
+func _set_bar(key: String, frac: float, txt: String) -> void:
+	var b: Array = _lo_bars.get(key, [])
+	if b.is_empty():
+		return
+	(b[0] as ColorRect).size.x = 236.0 * clampf(frac, 0.04, 1.0)
+	(b[1] as Label).text = txt
+
+
+# ---------------------------------------------------------------------------
+# Loadout screen: rifle list, rotating 3D preview, stat bars, ammo/suppressor
+# ---------------------------------------------------------------------------
+
+func _open_loadout(from: String) -> void:
+	_lo_return = from
+	_show_screen("loadout")
+	_refresh_loadout_labels()
+
+
+func _pick_gun(i: int) -> void:
+	values["gun"] = i
+	_save()
+	_refresh_loadout_labels()
+	setting_changed.emit("gun", values["gun"])
+
+
+func _pick_ammo(i: int) -> void:
+	values["ammo"] = i
+	_save()
+	_refresh_loadout_labels()
+	setting_changed.emit("ammo", values["ammo"])
+
+
+func _card(p: Control, pos: Vector2, sz: Vector2) -> Panel:
+	var c := Panel.new()
+	c.position = pos
+	c.size = sz
+	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	c.add_theme_stylebox_override("panel", _flat_style(Color(0.028, 0.042, 0.052, 0.94), Color(0.72, 0.65, 0.46, 0.50)))
+	p.add_child(c)
+	return c
+
+
+func _build_loadout(p: Control) -> void:
+	var shade := ColorRect.new()
+	shade.color = Color(0.012, 0.018, 0.024, 0.94)
+	shade.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	shade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(shade)
+	_label(p, Vector2(60, 30), "LOADOUT", 44, Color(0.97, 0.94, 0.84))
+	var rule := ColorRect.new()
+	rule.color = Color(0.92, 0.72, 0.38, 0.85)
+	rule.position = Vector2(62, 96)
+	rule.size = Vector2(220, 2)
+	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.add_child(rule)
+	_label(p, Vector2(300, 52), "Pick a rifle, ammunition and suppressor  ·  1–5 / C / X also work in the field", 14, Color(0.70, 0.76, 0.76))
+
+	# Rifle list.
+	_label(p, Vector2(62, 112), "RIFLE", 15, Color(0.88, 0.80, 0.60))
+	for i in LoadoutScript.GUNS.size():
+		var g: Dictionary = LoadoutScript.GUNS[i]
+		var kind := "Semi-auto" if bool(g["auto"]) else "Bolt-action"
+		var b := _button("%d   %s\n      %s  ·  %d rounds" % [i + 1, str(g["name"]), kind, int(g["mag"])], false, 300.0, 66.0)
+		b.position = Vector2(60, 138 + i * 74)
+		b.add_theme_font_size_override("font_size", 16)
+		b.pressed.connect(_pick_gun.bind(i))
+		p.add_child(b)
+		_lo_gun_btns.append(b)
+	var done := _button("CONFIRM", true, 300.0, 50.0)
+	done.position = Vector2(60, 648)
+	done.pressed.connect(func(): _show_screen(_lo_return))
+	p.add_child(done)
+
+	# Preview card with the rifle name over it.
+	var pv := _card(p, Vector2(390, 112), Vector2(830, 300))
+	var svc := SubViewportContainer.new()
+	svc.position = Vector2(2, 2)
+	svc.size = Vector2(826, 296)
+	svc.stretch = true
+	svc.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	pv.add_child(svc)
+	_preview_vp = SubViewport.new()
+	_preview_vp.own_world_3d = true
+	_preview_vp.transparent_bg = true
+	_preview_vp.msaa_3d = Viewport.MSAA_4X
+	_preview_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	svc.add_child(_preview_vp)
+	var we := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_CLEAR_COLOR
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.62, 0.64, 0.68)
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	we.environment = env
+	_preview_vp.add_child(we)
+	var key := DirectionalLight3D.new()
+	key.rotation_degrees = Vector3(-38.0, 30.0, 0.0)
+	key.light_color = Color(1.0, 0.94, 0.84)
+	key.light_energy = 1.7
+	_preview_vp.add_child(key)
+	var rim := DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-15.0, 200.0, 0.0)
+	rim.light_color = Color(0.70, 0.80, 1.0)
+	rim.light_energy = 0.9
+	_preview_vp.add_child(rim)
+	var cam := Camera3D.new()
+	cam.fov = 30.0
+	cam.position = Vector3(0.0, 0.06, 1.0)
+	cam.rotation_degrees = Vector3(-3.0, 0.0, 0.0)
+	_preview_vp.add_child(cam)
+	_preview_pivot = Node3D.new()
+	_preview_vp.add_child(_preview_pivot)
+	_lo_name = _label(pv, Vector2(24, 14), "", 30, Color(0.97, 0.94, 0.84))
+	_lo_note = _label(pv, Vector2(24, 260), "", 15, Color(0.80, 0.85, 0.84))
+
+	# Stats card.
+	var st := _card(p, Vector2(390, 428), Vector2(400, 270))
+	_label(st, Vector2(24, 14), "STATS", 15, Color(0.88, 0.80, 0.60))
+	var y := 50.0
+	for key2 in ["VELOCITY", "POWER", "CAPACITY", "ACTION", "RELOAD"]:
+		_label(st, Vector2(24, y), key2, 14, Color(0.82, 0.86, 0.85))
+		var bg := ColorRect.new()
+		bg.color = Color(0.10, 0.13, 0.14, 0.95)
+		bg.position = Vector2(130, y + 6)
+		bg.size = Vector2(236, 10)
+		bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		st.add_child(bg)
+		var fill := ColorRect.new()
+		fill.color = Color(0.92, 0.72, 0.38, 0.95)
+		fill.position = Vector2(130, y + 6)
+		fill.size = Vector2(100, 10)
+		fill.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		st.add_child(fill)
+		var val := _label(st, Vector2(130, y + 18), "", 12, Color(0.70, 0.76, 0.76))
+		_lo_bars[key2] = [fill, val]
+		y += 42.0
+
+	# Ammo + suppressor card.
+	var am := _card(p, Vector2(806, 428), Vector2(414, 270))
+	_label(am, Vector2(24, 14), "AMMUNITION", 15, Color(0.88, 0.80, 0.60))
+	for i in LoadoutScript.AMMOS.size():
+		var b := _button(str(LoadoutScript.AMMOS[i]["name"]), false, 118.0, 42.0)
+		b.position = Vector2(24 + i * 124, 42)
+		b.alignment = HORIZONTAL_ALIGNMENT_CENTER
+		b.add_theme_font_size_override("font_size", 13)
+		b.pressed.connect(_pick_ammo.bind(i))
+		am.add_child(b)
+		_lo_ammo_btns.append(b)
+	_lo_ammo_desc = _label(am, Vector2(24, 94), "", 14, Color(0.80, 0.85, 0.84))
+	_lo_ammo_desc.size = Vector2(366, 44)
+	_lo_ammo_desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_label(am, Vector2(24, 152), "MUZZLE", 15, Color(0.88, 0.80, 0.60))
+	_lo_supp_btn = _button("", false, 366.0, 42.0)
+	_lo_supp_btn.position = Vector2(24, 180)
+	_lo_supp_btn.add_theme_font_size_override("font_size", 15)
+	_lo_supp_btn.pressed.connect(_toggle_supp)
+	am.add_child(_lo_supp_btn)
+	_label(am, Vector2(24, 230), "A can muffles the report so targets react less.", 13, Color(0.70, 0.76, 0.76))
+
+
+func _update_preview(g: Dictionary) -> void:
+	# Rebuild the preview rifle only when the gun changes. GLB rifles reuse
+	# GunSkin's fit; the procedural Kestrel is copied from the live viewmodel's
+	# proc_only parts. Either way the result is recentred and scaled to 1 m.
+	if _preview_pivot == null or _preview_key == str(g["id"]):
+		return
+	_preview_key = str(g["id"])
+	for c in _preview_pivot.get_children():
+		c.queue_free()
+	var content := Node3D.new()
+	_preview_pivot.add_child(content)
+	_preview_pivot.rotation = Vector3.ZERO
+	if str(g["model"]) != "":
+		var gs = load("res://scripts/gun_skin.gd").new()
+		content.add_child(gs)
+		gs.build(str(g["model"]), 1.0, Vector3.ZERO)
+	else:
+		var host = get_parent()
+		var vm = host.get("viewmodel") if host != null else null
+		if vm != null:
+			for c in vm.get_children():
+				if c.has_meta("proc_only") and not c.has_meta("arm"):
+					var d: Node = c.duplicate()
+					if d is Node3D:
+						(d as Node3D).visible = true
+					content.add_child(d)
+	var box := AABB()
+	var first := true
+	for n in content.find_children("*", "MeshInstance3D", true, false):
+		var mi := n as MeshInstance3D
+		if mi.mesh == null or not mi.is_visible_in_tree():
+			continue
+		var bb: AABB = mi.global_transform * mi.get_aabb()
+		box = bb if first else box.merge(bb)
+		first = false
+	if first:
+		return
+	var ln := maxf(box.size.z, maxf(box.size.x, 0.01))
+	var k := 1.0 / ln
+	content.scale = Vector3.ONE * k
+	content.position = -box.get_center() * k
+
+
+func _process(delta: float) -> void:
+	if _preview_pivot == null or not visible or not _loadout_root.visible:
+		return
+	# Slow turntable around a side-on view (muzzle to the right).
+	_preview_t += delta
+	_preview_pivot.rotation = Vector3(0.10 * sin(_preview_t * 0.45), -PI * 0.5 + 0.55 * sin(_preview_t * 0.35), 0.0)
 
 
 func _cycle_wind() -> void:
@@ -667,11 +921,14 @@ func _flat_style(bg: Color, border: Color) -> StyleBoxFlat:
 	return sb
 
 
-func _button(text: String, primary: bool) -> Button:
+func _button(text: String, primary: bool, w: float = 380.0, h: float = 46.0) -> Button:
+	# Width is a parameter: shrinking custom_minimum_size after the fact left
+	# the earlier 380 px size in place (v119 loadout capture showed 300 px
+	# rifle buttons drawn 380 wide under the preview card).
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(380, 46)
-	b.size = Vector2(380, 46)
+	b.custom_minimum_size = Vector2(w, h)
+	b.size = Vector2(w, h)
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT

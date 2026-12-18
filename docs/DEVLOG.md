@@ -703,3 +703,7 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 - Leaf cards: 130 rimmed/midribbed leaves (was 56 blobs); fir sprays 300 finer needles.
 - Firs: +12 drooping branch sprays per tier past the cone and a leader tip; broadleaf crowns 80 cards (was 34) on a deeper shell. Card mesh uses a private RNG and burns the old draw count so tree placement is unchanged.
 - Grass: 20 curved 3-segment tapered blades per tuft with soft normals and a per-blade colour seed (variation, straw blades, dark base, backlight). Range 16k tufts (was 10.8k), mission 15k (was 11k).
+
+## Main menu + loadout screen (2026-12-18)
+- Main menu: inline gun/ammo/suppressor strip removed (half-buttons overflowed the card because _button fixed 380 px; _button now takes width/height). Replaced with a loadout summary card + CHANGE LOADOUT, and a LOADOUT button on main and pause menus. Footer no longer says "web build".
+- New LOADOUT screen: rifle list (1-5), rotating 3D preview in a SubViewport (GLB via GunSkin; Kestrel copied from viewmodel minus the left arm, tagged meta "arm"), stat bars (velocity, power, capacity, action, reload), ammo picker with descriptions, suppressor toggle, CONFIRM returns to the calling menu.
