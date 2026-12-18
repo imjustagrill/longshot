@@ -718,3 +718,6 @@ The web build at this point is `?v=115` (commit `4cffeab` on `main`); the
 - Trees and rocks now have colliders (wood / rock) on both maps; before, rounds passed through them.
 - `scripts/props.gd`: 37 reactive props: bottles (shatter), water jugs (burst), tin cans (fly and tumble), melons (splat), swinging steel gongs (150/350/500/700 m), oil drums (rock). Reset after 12 s. Some placed around the mission base.
 - Selftest: +2 checks (material model, props present).
+
+## Ground ricochet fix (2026-12-18)
+- User: "bullet bounces on the ground like a ball". Dirt skip threshold 7 -> 3 deg, one skip max, no rebound, keeps 35% speed; water 6 deg. Skipped rounds are hidden (no tracer/cone); you see the second dust puff only.

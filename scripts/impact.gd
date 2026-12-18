@@ -21,12 +21,15 @@ const MAX_RICOCHETS := 2
 const TUMBLE_DRAG := 4.0
 
 const MATS := {
-	"dirt":  {"crit_deg": 7.0,  "keep": 0.55, "rest": 0.10, "scatter_deg": 7.0,  "pen_m": 0.35},
+	# Soil (fix 2026-12-18, "bounces like a ball"): long shots land at 1-4
+	# deg, so 7 deg skipped almost every miss. Soft ground swallows most of
+	# them: 3 deg, one skip only, no rebound, heavy speed loss.
+	"dirt":  {"crit_deg": 3.0,  "keep": 0.35, "rest": 0.0,  "scatter_deg": 5.0,  "pen_m": 0.35, "max_skips": 1},
 	"rock":  {"crit_deg": 15.0, "keep": 0.62, "rest": 0.22, "scatter_deg": 11.0, "pen_m": 0.08},
 	"steel": {"crit_deg": 22.0, "keep": 0.78, "rest": 0.30, "scatter_deg": 4.0,  "pen_m": 0.008},
 	"wood":  {"crit_deg": 4.0,  "keep": 0.45, "rest": 0.08, "scatter_deg": 9.0,  "pen_m": 0.45},
 	"body":  {"crit_deg": 0.0,  "keep": 0.0,  "rest": 0.0,  "scatter_deg": 0.0,  "pen_m": 0.70},
-	"water": {"crit_deg": 7.0,  "keep": 0.60, "rest": 0.04, "scatter_deg": 3.0,  "pen_m": 1.00},
+	"water": {"crit_deg": 6.0,  "keep": 0.50, "rest": 0.0, "scatter_deg": 3.0,  "pen_m": 1.00},
 	"glass": {"crit_deg": 0.0,  "keep": 0.0,  "rest": 0.0,  "scatter_deg": 0.0,  "pen_m": 0.60},
 }
 

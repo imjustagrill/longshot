@@ -433,13 +433,21 @@ func _advance(dt: float) -> void:
 		var surf := surface_of(col)
 		result["surface"] = surf
 		if col != null and not bool(col.get_meta("penetrable", false)) and not col.has_meta("enemy") \
-				and ricochet_count < Impact.MAX_RICOCHETS \
+				and ricochet_count < int(Impact.mat(surf).get("max_skips", Impact.MAX_RICOCHETS)) \
 				and Impact.ricochets(new_vel, hit["normal"], surf, randf()):
 			ricochet_count += 1
 			velocity = Impact.ricochet_velocity(new_vel, hit["normal"], surf, randf(), randf())
 			global_position = hp + Vector3(hit["normal"]) * 0.03
 			# Deformed and tumbling after the skip: far more drag (keyholing).
 			drag_k *= Impact.TUMBLE_DRAG
+			# Hide the round after a skip: a visible tracer hopping along the
+			# ground read as a bouncing ball. You see the dust where it lands.
+			if _body != null:
+				_body.visible = false
+			if _tracer != null:
+				_tracer.visible = false
+			if _cone != null:
+				_cone.visible = false
 			result["ricochet"] = true
 			result["exit_velocity"] = velocity.length()
 			result["exit_velocity_vec"] = velocity
@@ -516,7 +524,8 @@ func _update_vapor_cone() -> void:
 	# 1.35 m white shell would smear across the sight picture for a few frames.
 	var speed := velocity.length()
 	var mach := speed / SOUND_SPEED
-	if not _chase or mach <= 1.03:
+	# No cone on a ricocheted (hidden, tumbling) round.
+	if not _chase or mach <= 1.03 or ricochet_count > 0:
 		_cone.visible = false
 		return
 	_cone.visible = true
