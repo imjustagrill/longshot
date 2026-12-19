@@ -1076,3 +1076,37 @@ Issues #8 and #7. Three pieces:
 Verified: smoke exit 0 with no ERROR/SCRIPT lines; selftest exit 0 ending
 `SELFTEST PASS (fails=0)`. Workflow not run yet (no push from this branch; it goes live
 when the parent pushes/opens the PR).
+
+## UI restyle: one type system for menu, HUD and loadout (2026-12-19)
+
+"Change the UI so that everything looks better." No new screens - the old ones
+were rebuilt on a shared look so boot menu, pause card, settings, loadout and
+the in-game HUD read as one product.
+
+- **`scripts/ui_theme.gd` (new).** Palette constants (ink / dim ink / brass /
+  slate panel / hairline), four SIL OFL 1.1 fonts in `assets/fonts/` (Barlow
+  Condensed SemiBold + Medium, Barlow Regular, IBM Plex Mono Medium; licence
+  text beside them and credited in README), `flat()` / `card()` StyleBoxFlat
+  builders, `tracked()` for letter-spaced caps, `style_label()` and
+  `style_slider()`. Fonts are loaded on demand, never cached in a `static var`:
+  a static resource survives tree teardown and Godot logs
+  `1 resources still in use at exit` (same class of leak as the ambience fix).
+- **Menus (`menu.gd`).** Titles 80 px tracked condensed caps with a brass rule;
+  card headers in tracked caps with a hairline rule (`_header`); cards use the
+  shared `card()` style (slate fill, hairline, soft drop shadow); buttons use
+  Barlow Condensed Medium at 18 px; sliders get a 4 px slate track, brass fill
+  and a brass disc grabber drawn into an `ImageTexture` per slider.
+- **HUD (`hud.gd`).** Title in tracked condensed caps; the three top-left
+  controls are one compact 30 px stack styled by `_hud_button()`; readouts
+  (info, range, stats) in IBM Plex Mono; reports and prompts in condensed caps;
+  the stats strip is right-aligned so a long FREE ROAM line grows leftwards
+  instead of running under the readout panel.
+- **Quit race.** The ambience-loop leak could still reappear about one run in
+  five after the font work (the mixer thread drops the stopped voice on its
+  next step). `_exit_tree()` now waits 80 ms after releasing the stream; 8/8
+  headless quits clean.
+
+No gameplay, ballistics or selftest changes and no new selftest assertions.
+Verified: smoke exit 0 with no ERROR/SCRIPT lines; `SELFTEST PASS (fails=0)`;
+web export rebuilt and checked by screenshot (boot menu, settings, loadout,
+scoped HUD, free-roam HUD).

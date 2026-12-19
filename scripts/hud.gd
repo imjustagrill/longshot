@@ -1,5 +1,28 @@
 extends CanvasLayer
 
+# Shared type/palette (2026-12-19): condensed display title, mono readouts,
+# hairline slate panels - the HUD now matches the boot and pause menus.
+const UiTheme := preload("res://scripts/ui_theme.gd")
+# One button style for the three top-left controls (bullet follow, reset,
+# pause): compact 30 px slate plates with a brass hairline on hover.
+func _hud_button(btn: Button, pos: Vector2, wz: Vector2, text: String) -> void:
+	btn.position = pos
+	btn.size = wz
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	btn.text = text
+	btn.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	btn.add_theme_font_override("font", UiTheme.tracked(UiTheme.ui(), 1))
+	btn.add_theme_font_size_override("font_size", 15)
+	btn.add_theme_color_override("font_color", Color(0.96, 0.92, 0.80))
+	btn.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82))
+	btn.add_theme_color_override("font_pressed_color", Color(1.0, 0.86, 0.52))
+	btn.add_theme_stylebox_override("normal", _flat_style(Color(0.05, 0.07, 0.08, 0.62), Color(0.72, 0.67, 0.52, 0.45)))
+	btn.add_theme_stylebox_override("hover", _flat_style(Color(0.10, 0.13, 0.14, 0.85), Color(0.95, 0.86, 0.62, 0.92)))
+	btn.add_theme_stylebox_override("pressed", _flat_style(Color(0.22, 0.17, 0.08, 0.9), Color(1.0, 0.82, 0.42, 0.95)))
+	btn.add_theme_stylebox_override("focus", _flat_style(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
+	btn.add_theme_stylebox_override("disabled", _flat_style(Color(0.05, 0.07, 0.08, 0.35), Color(0.4, 0.4, 0.4, 0.35)))
+
 ## 2D layer: scope mask (shader ring with a circular hole), reticle control,
 ## and the text readouts. All labels sit on top of the mask so they stay
 ## readable while scoped.
@@ -90,89 +113,56 @@ func _ready() -> void:
 	# Soft dark plate behind the top-right readouts so the sky does not wash
 	# out the numbers; title gets a thin brass rule underneath.
 	var info_panel := Panel.new()
-	info_panel.position = Vector2(828, 8)
+	info_panel.position = Vector2(832, 10)
 	# One line taller for the GUN readout (7 lines at 18 pt = 168 px).
-	info_panel.size = Vector2(440, 188)
+	info_panel.size = Vector2(432, 184)
 	info_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	info_panel.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.34), Color(0.72, 0.65, 0.46, 0.24)))
+	info_panel.add_theme_stylebox_override("panel", _flat_style(Color(0.028, 0.042, 0.052, 0.72), Color(0.72, 0.65, 0.46, 0.34)))
 	add_child(info_panel)
 	var title_rule := ColorRect.new()
-	title_rule.position = Vector2(24, 41)
-	title_rule.size = Vector2(272, 2)
+	title_rule.position = Vector2(24, 47)
+	title_rule.size = Vector2(214, 2)
 	title_rule.color = Color(0.92, 0.72, 0.38, 0.85)
 	title_rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(title_rule)
-	title_label = _label(Vector2(24, 16), "LONGSHOT  //  RANGE", 20, Color(0.95, 0.92, 0.82))
+	title_label = _label(Vector2(24, 14), "LONGSHOT  //  RANGE", 22, Color(0.95, 0.92, 0.82), UiTheme.tracked(UiTheme.display(), 2))
 	hint_label = _label(Vector2(24, 678), "WASD move  |  Arrows look  |  RMB scope  |  Q/E zoom  |  LMB/Space fire  |  Wheel zero  |  R reload  |  T reset range  |  B bullet follow  |  Shift steady  |  Esc pause", 14, Color(0.80, 0.84, 0.83, 0.88))
-	info_label = _label(Vector2(820, 12), "", 18, Color(0.96, 0.94, 0.86))
-	info_label.size = Vector2(436, 172)
+	info_label = _label(Vector2(824, 16), "", 16, Color(0.96, 0.94, 0.86), UiTheme.mono())
+	info_label.size = Vector2(424, 172)
+	info_label.add_theme_constant_override("line_spacing", 2)
 	info_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
-	report_label = _label(Vector2(240, 648), "", 18, Color(1.0, 0.86, 0.52))
+	report_label = _label(Vector2(240, 646), "", 19, Color(1.0, 0.86, 0.52), UiTheme.tracked(UiTheme.ui(), 1))
 	report_label.size = Vector2(800, 30)
 	report_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	prompt_label = _label(Vector2(0, 150), "", 22, Color(1, 1, 1, 0.95))
+	prompt_label = _label(Vector2(0, 148), "", 24, Color(1, 1, 1, 0.95), UiTheme.tracked(UiTheme.display(), 2))
 	prompt_label.size = Vector2(1280, 50)
 	prompt_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	prompt_label.text = ""
-	range_label = _label(Vector2(440, 500), "", 22, Color(0.98, 0.92, 0.62))
+	range_label = _label(Vector2(440, 500), "", 20, Color(0.98, 0.92, 0.62), UiTheme.mono())
 	range_label.size = Vector2(400, 30)
 	range_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	stats_label = _label(Vector2(340, 48), "", 18, Color(0.98, 0.94, 0.80))
-	stats_label.size = Vector2(600, 28)
-	stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# 13 px mono, single-space separators and right-aligned: a full FREE ROAM
+	# line (68 chars, ~530 px) stays clear of the readout panel at x = 832.
+	stats_label = _label(Vector2(240, 48), "", 13, Color(0.98, 0.94, 0.80), UiTheme.mono())
+	stats_label.size = Vector2(566, 26)
+	# Right-aligned so a long FREE ROAM line grows leftwards and never runs
+	# under the readout panel at x = 832.
+	stats_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 	# On-screen toggle for the bullet-follow camera. Keyboard B still works
 	# while the mouse is captured; this button is for when the cursor is free.
 	bullet_button = Button.new()
-	bullet_button.position = Vector2(24, 46)
-	bullet_button.size = Vector2(272, 34)
-	bullet_button.focus_mode = Control.FOCUS_NONE
-	bullet_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	bullet_button.text = "BULLET FOLLOW   ON   [B]"
-	bullet_button.add_theme_font_size_override("font_size", 15)
-	bullet_button.add_theme_color_override("font_color", Color(0.96, 0.92, 0.80))
-	bullet_button.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82))
-	bullet_button.add_theme_color_override("font_pressed_color", Color(1.0, 0.86, 0.52))
-	bullet_button.add_theme_stylebox_override("normal", _flat_style(Color(0.05, 0.07, 0.08, 0.72), Color(0.72, 0.67, 0.52, 0.65)))
-	bullet_button.add_theme_stylebox_override("hover", _flat_style(Color(0.10, 0.13, 0.14, 0.85), Color(0.95, 0.86, 0.62, 0.9)))
-	bullet_button.add_theme_stylebox_override("pressed", _flat_style(Color(0.22, 0.17, 0.08, 0.9), Color(1.0, 0.82, 0.42, 0.95)))
-	bullet_button.add_theme_stylebox_override("focus", _flat_style(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
-	bullet_button.add_theme_stylebox_override("disabled", _flat_style(Color(0.05, 0.07, 0.08, 0.4), Color(0.4, 0.4, 0.4, 0.4)))
+	_hud_button(bullet_button, Vector2(24, 56), Vector2(214, 30), "BULLET FOLLOW   ON   [B]")
 	add_child(bullet_button)
 	# Second toggle under it: stands every fallen target back up and refills
 	# the magazine for pointer-free use (keyboard T does the same in-session).
 	reset_button = Button.new()
-	reset_button.position = Vector2(24, 86)
-	reset_button.size = Vector2(272, 34)
-	reset_button.focus_mode = Control.FOCUS_NONE
-	reset_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	reset_button.text = "RESET TARGETS   [T]"
-	reset_button.add_theme_font_size_override("font_size", 15)
-	reset_button.add_theme_color_override("font_color", Color(0.96, 0.92, 0.80))
-	reset_button.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82))
-	reset_button.add_theme_color_override("font_pressed_color", Color(1.0, 0.86, 0.52))
-	reset_button.add_theme_stylebox_override("normal", _flat_style(Color(0.05, 0.07, 0.08, 0.72), Color(0.72, 0.67, 0.52, 0.65)))
-	reset_button.add_theme_stylebox_override("hover", _flat_style(Color(0.10, 0.13, 0.14, 0.85), Color(0.95, 0.86, 0.62, 0.9)))
-	reset_button.add_theme_stylebox_override("pressed", _flat_style(Color(0.22, 0.17, 0.08, 0.9), Color(1.0, 0.82, 0.42, 0.95)))
-	reset_button.add_theme_stylebox_override("focus", _flat_style(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
-	reset_button.add_theme_stylebox_override("disabled", _flat_style(Color(0.05, 0.07, 0.08, 0.4), Color(0.4, 0.4, 0.4, 0.4)))
+	_hud_button(reset_button, Vector2(24, 92), Vector2(214, 30), "RESET TARGETS   [T]")
 	add_child(reset_button)
 	# Pause / menu. In browsers Esc exits pointer lock and is not delivered as
 	# a key, so losing capture opens the pause card too; this button is for the
 	# mouse-only path once the cursor is free.
 	menu_button = Button.new()
-	menu_button.position = Vector2(24, 126)
-	menu_button.size = Vector2(272, 34)
-	menu_button.focus_mode = Control.FOCUS_NONE
-	menu_button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	menu_button.text = "PAUSE / MENU   [ESC]"
-	menu_button.add_theme_font_size_override("font_size", 15)
-	menu_button.add_theme_color_override("font_color", Color(0.96, 0.92, 0.80))
-	menu_button.add_theme_color_override("font_hover_color", Color(1.0, 0.96, 0.82))
-	menu_button.add_theme_color_override("font_pressed_color", Color(1.0, 0.86, 0.52))
-	menu_button.add_theme_stylebox_override("normal", _flat_style(Color(0.05, 0.07, 0.08, 0.72), Color(0.72, 0.67, 0.52, 0.65)))
-	menu_button.add_theme_stylebox_override("hover", _flat_style(Color(0.10, 0.13, 0.14, 0.85), Color(0.95, 0.86, 0.62, 0.9)))
-	menu_button.add_theme_stylebox_override("pressed", _flat_style(Color(0.22, 0.17, 0.08, 0.9), Color(1.0, 0.82, 0.42, 0.95)))
-	menu_button.add_theme_stylebox_override("focus", _flat_style(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
+	_hud_button(menu_button, Vector2(24, 128), Vector2(214, 30), "PAUSE / MENU   [ESC]")
 	add_child(menu_button)
 
 
@@ -182,8 +172,8 @@ func _flat_style(bg: Color, border: Color) -> StyleBoxFlat:
 	sb.border_color = border
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(4)
-	sb.content_margin_left = 12.0
-	sb.content_margin_right = 12.0
+	sb.content_margin_left = 10.0
+	sb.content_margin_right = 10.0
 	return sb
 
 
@@ -192,15 +182,12 @@ func set_bullet_cam(on: bool) -> void:
 		bullet_button.text = "BULLET FOLLOW   %s   [B]" % ("ON" if on else "OFF")
 
 
-func _label(pos: Vector2, text: String, font_size: int, color: Color) -> Label:
+func _label(pos: Vector2, text: String, font_size: int, color: Color, f: Font = null) -> Label:
 	var l := Label.new()
 	l.position = pos
 	l.text = text
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("outline_size", 5)
+	UiTheme.style_label(l, f if f != null else UiTheme.body(), font_size, color)
 	add_child(l)
 	return l
 

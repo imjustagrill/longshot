@@ -1142,6 +1142,9 @@ func _exit_tree() -> void:
 		sfx_amb.stop()
 		sfx_amb.stream = null
 		AudioServer.unlock()
+		# The mixer thread drops a stopped voice on its next step; quit wins
+		# the race about one run in five otherwise and the loop leaks.
+		OS.delay_msec(80)
 
 
 func _notification(what: int) -> void:
@@ -1927,22 +1930,22 @@ func _update_hud() -> void:
 			# from the perch and falls as the player walks down into the valley.
 			# Outposts (Stage 1): show the distance to whichever site is nearest.
 			var comp_d: float = _nearest_site_dist()
-			hud.stats_label.text = "FREE ROAM  |  HOSTILES %d/%d  |  OUTPOST %d m  |  ROUNDS %d  |  SCORE %d  |  T RESTARTS" % [
+			hud.stats_label.text = "FREE ROAM | HOSTILES %d/%d | OUTPOST %d m | ROUNDS %d | SCORE %d | T RESTARTS" % [
 				mission_kills, mission_enemies.size(), int(round(comp_d)), ammo + mission_reserve + side_ammo + side_reserve, mission_score,
 			]
 		elif course_active:
-			hud.stats_label.text = "QUALIFICATION  |  TARGET %d/%d  |  SCORE %d / %d  |  T RESTARTS" % [
+			hud.stats_label.text = "QUALIFICATION | TARGET %d/%d | SCORE %d / %d | T RESTARTS" % [
 				mini(course_index + 1, course_targets.size()), course_targets.size(),
 				course_score, 100 * course_targets.size(),
 			]
 		elif alive == 0:
-			hud.stats_label.text = "RANGE CLEAR  |  PRESS T TO RESET TARGETS"
+			hud.stats_label.text = "RANGE CLEAR | PRESS T TO RESET TARGETS"
 		elif shots_fired == 0:
-			hud.stats_label.text = "FREE PRACTICE  |  %d TARGETS UP  |  T RESETS RANGE" % alive
+			hud.stats_label.text = "FREE PRACTICE | %d TARGETS UP | T RESETS RANGE" % alive
 		elif ammo <= 0 and reload_timer <= 0.0:
-			hud.stats_label.text = "SHOTS %d  |  HITS %d  |  EMPTY  |  R TO RELOAD" % [shots_fired, shots_hit]
+			hud.stats_label.text = "SHOTS %d | HITS %d | EMPTY | R TO RELOAD" % [shots_fired, shots_hit]
 		else:
-			hud.stats_label.text = "SHOTS %d  |  HITS %d  |  LAST  %s" % [
+			hud.stats_label.text = "SHOTS %d | HITS %d | LAST  %s" % [
 				shots_fired, shots_hit, last_hit_summary if last_hit_summary != "" else "-",
 			]
 

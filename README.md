@@ -257,6 +257,7 @@ fragmentation is physics-based (`scripts/fragments.gd`).
     scripts/menu.gd           title, pause, settings, controls and LOADOUT screens
     scripts/enemy.gd          Kestrel Valley mission enemies
     scripts/fx.gd             muzzle smoke, impact dust, distance-scaled effect helpers
+    scripts/ui_theme.gd       shared UI palette, fonts and stylebox helpers
     scripts/hud.gd            scope shader mask, readouts, stats strip, buttons
     scripts/reticle.gd        mil-dot scope reticle + hip crosshair + hit-confirm ticks
     scripts/shaders.gd        procedural shader sources (scope, terrain, weather, foliage)
@@ -326,6 +327,19 @@ Windows (issues #1, #3, #4).
 | `amb_valley.wav` — 90 s seamless loop cut from *Springtime birdsong with soft wind ambiance* | <https://freesound.org/people/rubindaniel/sounds/847380/> (Freesound 847380) | rubindaniel | CC0 / public domain |
 | `step_dirt_1.wav`, `step_dirt_2.wav`, `step_dirt_3.wav` — three single boot steps cut from *Hiking Boot Footsteps on Grass* | <https://freesound.org/people/Fission9/sounds/521587/> (Freesound 521587) | Fission9 | CC0 / public domain |
 | `step_rock_1.wav`, `step_rock_2.wav`, `step_rock_3.wav` — three single boot steps cut from *Hiking Boot Footsteps on Gravel* | <https://freesound.org/people/Fission9/sounds/521588/> (Freesound 521588) | Fission9 | CC0 / public domain |
+
+### Fonts
+
+The UI (HUD, boot menu, settings, loadout) uses four static fonts from
+<https://github.com/google/fonts>, all **SIL Open Font License 1.1** (the
+licence text ships beside them in `assets/fonts/OFL-*.txt`):
+
+| File | Family | Use |
+| --- | --- | --- |
+| `BarlowCondensed-SemiBold.ttf` | Barlow Condensed | titles, card headers |
+| `BarlowCondensed-Medium.ttf` | Barlow Condensed | buttons, reports |
+| `Barlow-Regular.ttf` | Barlow | body prose |
+| `IBMPlexMono-Medium.ttf` | IBM Plex Mono | live readouts (range, wind, stats) |
 
 ### Gun models
 

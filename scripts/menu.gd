@@ -9,6 +9,7 @@ const SETTINGS_PATH := "user://longshot.cfg"
 const LoadoutScript := preload("res://scripts/loadout.gd")
 # Persistent look/FOV/quality/keybind model (issue #9), saved to user://settings.cfg.
 const SettingsScript := preload("res://scripts/settings.gd")
+const UiTheme := preload("res://scripts/ui_theme.gd")
 const WIND_LABELS := ["CALM", "LIGHT", "STANDARD", "GUSTY"]
 const WIND_SCALES := [0.0, 0.55, 1.0, 1.65]
 # Master-bus volume steps (index 0 = bus 0) with the 0 % step mapped to a
@@ -249,6 +250,7 @@ func _build() -> void:
 	_root = Control.new()
 	_root.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_root.mouse_filter = Control.MOUSE_FILTER_STOP
+	_root.theme = UiTheme.build()
 	add_child(_root)
 
 	# Dim the 3D range behind the panels; a darker column on the left keeps the
@@ -309,14 +311,14 @@ func _screen_root() -> Control:
 
 
 func _build_main(p: Control) -> void:
-	_label(p, Vector2(62, 88), "LONGSHOT", 64, Color(0.97, 0.94, 0.84))
+	_label(p, Vector2(58, 74), "LONGSHOT", 80, Color(0.97, 0.94, 0.84), UiTheme.tracked(UiTheme.display(), 2))
 	var rule := ColorRect.new()
 	rule.color = Color(0.92, 0.72, 0.38, 0.85)
-	rule.position = Vector2(66, 178)
-	rule.size = Vector2(300, 2)
+	rule.position = Vector2(62, 182)
+	rule.size = Vector2(320, 2)
 	rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	p.add_child(rule)
-	_label(p, Vector2(66, 190), "BOLT-ACTION SNIPER SIMULATION  //  100–2200 m", 15, Color(0.88, 0.80, 0.60))
+	_label(p, Vector2(62, 194), "BOLT-ACTION SNIPER SIMULATION  //  100–2200 m", 15, Color(0.88, 0.80, 0.60), UiTheme.tracked(UiTheme.display(), 2))
 	# Body and button box moved up to make room for the fifth boot button
 	# (SNIPER MISSION): 356 + 5*46 + 4*8 = 618, clear of the footer at y=640.
 	var body := _label(p, Vector2(66, 232), "A 2,200 m rifle range with a real projectile in flight.\nRead the wind, dial elevation for range, then send one\nround and follow it all the way to the plate.", 16, Color(0.80, 0.85, 0.84))
@@ -362,7 +364,7 @@ func _build_main(p: Control) -> void:
 	notes.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	notes.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.78), Color(0.72, 0.65, 0.46, 0.45)))
 	p.add_child(notes)
-	_label(p, Vector2(628, 76), "RANGE BRIEF", 18, Color(0.95, 0.88, 0.68))
+	_header(p, Vector2(628, 74), "RANGE BRIEF")
 	var n1 := _label(p, Vector2(628, 116), "ELEVATION\nWheel up raises the zero in 100 m steps. A 200 m zero drops\n8 cm at 100 m and needs 9.8 mil of holdover at 800 m.", 15, Color(0.80, 0.85, 0.84))
 	n1.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	n1.size = Vector2(584, 86)
@@ -383,7 +385,7 @@ func _build_main(p: Control) -> void:
 	lo.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	lo.add_theme_stylebox_override("panel", _flat_style(Color(0.025, 0.04, 0.05, 0.78), Color(0.72, 0.65, 0.46, 0.45)))
 	p.add_child(lo)
-	_label(p, Vector2(628, 430), "LOADOUT", 18, Color(0.95, 0.88, 0.68))
+	_header(p, Vector2(628, 428), "LOADOUT")
 	_main_lo_name = _label(p, Vector2(628, 464), "", 26, Color(0.97, 0.94, 0.84))
 	_loadout_info = _label(p, Vector2(628, 504), "", 15, Color(0.78, 0.84, 0.82))
 	_loadout_info.size = Vector2(584, 44)
@@ -459,7 +461,7 @@ func _build_settings(p: Control) -> void:
 	_label(p, Vector2(300, 48), "Look, quality and keybinds save to settings.cfg  ·  changes apply at once", 14, Color(0.70, 0.76, 0.76))
 
 	var card := _card(p, Vector2(60, 112), Vector2(520, 568))
-	_label(card, Vector2(24, 18), "GAME", 18, Color(0.95, 0.88, 0.68))
+	_header(card, Vector2(24, 16), "GAME", 472.0)
 	var box := VBoxContainer.new()
 	box.position = Vector2(24, 54)
 	box.size = Vector2(472, 0)
@@ -490,18 +492,18 @@ func _build_settings(p: Control) -> void:
 	card.add_child(back)
 
 	var card2 := _card(p, Vector2(600, 112), Vector2(620, 568))
-	_label(card2, Vector2(24, 18), "VIEW & CONTROLS", 18, Color(0.95, 0.88, 0.68))
+	_header(card2, Vector2(24, 16), "VIEW & CONTROLS", 472.0)
 	_label(card2, Vector2(24, 58), "MOUSE SENSITIVITY", 15, Color(0.82, 0.86, 0.85))
 	_sens_slider = _slider(card2, Vector2(250, 56), SettingsScript.SENS_MIN, SettingsScript.SENS_MAX, SettingsScript.SENS_STEP)
 	_sens_slider.value_changed.connect(_on_sens_slider)
-	_sens_val = _label(card2, Vector2(500, 58), "", 15, Color(0.96, 0.86, 0.58))
+	_sens_val = _label(card2, Vector2(500, 58), "", 15, Color(0.96, 0.86, 0.58), UiTheme.mono())
 	_sens_val.size = Vector2(96, 22)
 	_sens_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
 	_label(card2, Vector2(24, 96), "FIELD OF VIEW", 15, Color(0.82, 0.86, 0.85))
 	_fov_slider = _slider(card2, Vector2(250, 94), SettingsScript.FOV_MIN, SettingsScript.FOV_MAX, SettingsScript.FOV_STEP)
 	_fov_slider.value_changed.connect(_on_fov_slider)
-	_fov_val = _label(card2, Vector2(500, 96), "", 15, Color(0.96, 0.86, 0.58))
+	_fov_val = _label(card2, Vector2(500, 96), "", 15, Color(0.96, 0.86, 0.58), UiTheme.mono())
 	_fov_val.size = Vector2(96, 22)
 	_fov_val.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
 
@@ -516,8 +518,8 @@ func _build_settings(p: Control) -> void:
 		card2.add_child(qb)
 		_quality_btns.append(qb)
 
-	_label(card2, Vector2(24, 190), "KEYBINDS", 18, Color(0.95, 0.88, 0.68))
-	_label(card2, Vector2(24, 216), "Click a binding, then press a key or mouse button  ·  Esc cancels", 12, Color(0.70, 0.76, 0.76))
+	_header(card2, Vector2(24, 172), "KEYBINDS", 472.0)
+	_label(card2, Vector2(24, 206), "Click a binding, then press a key or mouse button  ·  Esc cancels", 13, Color(0.70, 0.76, 0.76))
 	_key_btns.clear()
 	# Seven 34 px rows from 244: last button ends at 478, clear of RESET at 506.
 	for i in SettingsScript.ACTIONS.size():
@@ -548,6 +550,7 @@ func _slider(parent: Node, pos: Vector2, min_v: float, max_v: float, step_v: flo
 	s.step = step_v
 	s.focus_mode = Control.FOCUS_NONE
 	s.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	UiTheme.style_slider(s)
 	parent.add_child(s)
 	return s
 
@@ -879,7 +882,7 @@ func _card(p: Control, pos: Vector2, sz: Vector2) -> Panel:
 	c.position = pos
 	c.size = sz
 	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	c.add_theme_stylebox_override("panel", _flat_style(Color(0.028, 0.042, 0.052, 0.94), Color(0.72, 0.65, 0.46, 0.50)))
+	c.add_theme_stylebox_override("panel", UiTheme.card())
 	p.add_child(c)
 	return c
 
@@ -900,7 +903,7 @@ func _build_loadout(p: Control) -> void:
 	_label(p, Vector2(300, 52), "Pick a rifle, ammunition, scope, suppressor and sidearm  ·  1–5 / C / X / Q–E / F also work in the field", 14, Color(0.70, 0.76, 0.76))
 
 	# Rifle list.
-	_label(p, Vector2(62, 112), "RIFLE", 15, Color(0.88, 0.80, 0.60))
+	_label(p, Vector2(62, 112), "RIFLE", 16, Color(0.88, 0.80, 0.60), UiTheme.tracked(UiTheme.display(), 2))
 	for i in LoadoutScript.GUNS.size():
 		var g: Dictionary = LoadoutScript.GUNS[i]
 		var kind := "Semi-auto" if bool(g["auto"]) else "Bolt-action"
@@ -911,7 +914,7 @@ func _build_loadout(p: Control) -> void:
 		p.add_child(b)
 		_lo_gun_btns.append(b)
 	# Sidearm picker under the rifle list: drawn in the field with F.
-	_label(p, Vector2(62, 510), "SIDEARM", 15, Color(0.88, 0.80, 0.60))
+	_label(p, Vector2(62, 510), "SIDEARM", 16, Color(0.88, 0.80, 0.60), UiTheme.tracked(UiTheme.display(), 2))
 	for i in LoadoutScript.SIDEARMS.size():
 		var sdir: Dictionary = LoadoutScript.SIDEARMS[i]
 		var sb2 := _button("%s  ·  %d" % [str(sdir["name"]), int(sdir["mag"])], false, 146.0, 40.0)
@@ -1210,30 +1213,48 @@ func _button(text: String, primary: bool, w: float = 380.0, h: float = 46.0) -> 
 	b.focus_mode = Control.FOCUS_NONE
 	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	b.add_theme_font_size_override("font_size", 17)
-	b.add_theme_color_override("font_color", Color(0.97, 0.93, 0.82))
+	# Condensed technical face for every button; a primary button is the
+	# brass one, secondaries sit as slate plates with a hairline that lifts
+	# to brass on hover.
+	b.add_theme_font_override("font", UiTheme.ui())
+	b.add_theme_font_size_override("font_size", 18)
+	b.add_theme_color_override("font_color", UiTheme.INK)
 	b.add_theme_color_override("font_hover_color", Color(1.0, 0.98, 0.90))
 	b.add_theme_color_override("font_pressed_color", Color(1.0, 0.88, 0.55))
+	b.add_theme_color_override("font_disabled_color", UiTheme.INK_FAINT)
 	if primary:
-		b.add_theme_stylebox_override("normal", _flat_style(Color(0.22, 0.17, 0.07, 0.92), Color(0.96, 0.78, 0.42, 0.95)))
-		b.add_theme_stylebox_override("hover", _flat_style(Color(0.30, 0.23, 0.09, 0.96), Color(1.0, 0.86, 0.52, 1.0)))
-		b.add_theme_stylebox_override("pressed", _flat_style(Color(0.38, 0.28, 0.10, 0.98), Color(1.0, 0.90, 0.60, 1.0)))
+		b.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.22, 0.17, 0.07, 0.92), Color(0.96, 0.78, 0.42, 0.95)))
+		b.add_theme_stylebox_override("hover", UiTheme.flat(Color(0.30, 0.23, 0.09, 0.96), Color(1.0, 0.86, 0.52, 1.0)))
+		b.add_theme_stylebox_override("pressed", UiTheme.flat(Color(0.38, 0.28, 0.10, 0.98), Color(1.0, 0.90, 0.60, 1.0)))
 	else:
-		b.add_theme_stylebox_override("normal", _flat_style(Color(0.05, 0.075, 0.085, 0.82), Color(0.55, 0.52, 0.42, 0.60)))
-		b.add_theme_stylebox_override("hover", _flat_style(Color(0.09, 0.12, 0.13, 0.92), Color(0.95, 0.86, 0.62, 0.9)))
-		b.add_theme_stylebox_override("pressed", _flat_style(Color(0.20, 0.16, 0.08, 0.95), Color(1.0, 0.82, 0.42, 0.95)))
-	b.add_theme_stylebox_override("focus", _flat_style(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
+		b.add_theme_stylebox_override("normal", UiTheme.flat(Color(0.05, 0.075, 0.085, 0.82), Color(0.55, 0.52, 0.42, 0.60)))
+		b.add_theme_stylebox_override("hover", UiTheme.flat(Color(0.09, 0.12, 0.13, 0.92), Color(0.95, 0.86, 0.62, 0.9)))
+		b.add_theme_stylebox_override("pressed", UiTheme.flat(Color(0.20, 0.16, 0.08, 0.95), Color(1.0, 0.82, 0.42, 0.95)))
+	b.add_theme_stylebox_override("focus", UiTheme.flat(Color(0, 0, 0, 0), Color(0, 0, 0, 0)))
 	return b
 
 
-func _label(parent: Node, pos: Vector2, text: String, font_size: int, color: Color) -> Label:
+func _label(parent: Node, pos: Vector2, text: String, font_size: int, color: Color, f: Font = null) -> Label:
 	var l := Label.new()
 	l.position = pos
 	l.text = text
 	l.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	l.add_theme_font_size_override("font_size", font_size)
-	l.add_theme_color_override("font_color", color)
-	l.add_theme_color_override("font_outline_color", Color(0, 0, 0, 0.85))
-	l.add_theme_constant_override("outline_size", 5)
+	# Titles and section headers (>= 30 px or an explicit face) use the
+	# condensed display type; prose stays on Barlow.
+	UiTheme.style_label(l, f if f != null else (UiTheme.display() if font_size >= 30 else UiTheme.body()), font_size, color)
 	parent.add_child(l)
+	return l
+
+
+# Section header used on every card: condensed caps + a short brass rule so
+# the cards read as one system from the boot screen to the loadout.
+func _header(parent: Node, pos: Vector2, text: String, rule_w: float = 0.0) -> Label:
+	var l := _label(parent, pos, text, 19, Color(0.95, 0.88, 0.68), UiTheme.tracked(UiTheme.display(), 2))
+	if rule_w > 0.0:
+		var rule := ColorRect.new()
+		rule.color = Color(0.93, 0.73, 0.38, 0.45)
+		rule.position = Vector2(pos.x, pos.y + 25.0)
+		rule.size = Vector2(rule_w, 1.0)
+		rule.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		parent.add_child(rule)
 	return l
