@@ -1133,6 +1133,17 @@ func _audio_player(path: String, db: float) -> AudioStreamPlayer:
 	return audio_h._audio_player(path, db)
 
 
+func _exit_tree() -> void:
+	# The looping valley bed keeps its playback alive through teardown and
+	# Godot then logs "1 resources still in use at exit" on quit. Stop and
+	# release the stream under the audio lock so shutdown is clean.
+	if sfx_amb != null:
+		AudioServer.lock()
+		sfx_amb.stop()
+		sfx_amb.stream = null
+		AudioServer.unlock()
+
+
 func _notification(what: int) -> void:
 	# Alt-tabbing away must not leave the scope or a held key stuck on return.
 	if what == NOTIFICATION_APPLICATION_FOCUS_OUT:
