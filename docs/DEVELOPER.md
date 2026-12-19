@@ -18,13 +18,24 @@ how to build and verify" reference. Godot **4.8**, Web export only.
 | `scripts/hud.gd` | 216 | **2D HUD**, `extends CanvasLayer`: scope mask shader, reticle control, readout labels, session stats strip, buttons. `set_scope_active(on)` / `set_bullet_cam(on)`. Holds no game state |
 | `scripts/reticle.gd` | 101 | **Reticle drawing**, `extends Control`, custom `_draw()`: mil-dot scope reticle, hip crosshair, hit-confirm ticks. `px_per_mil` is refreshed by `main.gd` each frame from the camera FOV |
 | `scripts/menu.gd` | 472 | **Front end**, `extends CanvasLayer` (layer 20, `PROCESS_MODE_ALWAYS`): boot, pause, settings, controls and result cards. Emits signals; persists settings to `user://longshot.cfg` (`wind` index 2 = STANDARD, `bullet_cam` default true) |
-| `scripts/main.gd` | 4701 | **Builder and orchestration**: preloads, all shaders and materials, the flat range + "Kestrel Valley" mission map, targets/enemies/player spawn, input, firing and `zero_cache`, reload/bolt animation, HUD/menu/audio wiring, and the headless selftest |
+| `scripts/main.gd` | 2029 | **Orchestration and shared state**: preloads, all tunables and runtime state, the flat range + "Kestrel Valley" mission map, input, firing and `zero_cache`, reload/bolt animation, HUD/menu/audio wiring, the headless selftest, and thin delegating wrappers for the helper modules |
+| `scripts/world.gd` | 889 | **Range/world builder** (host helper): environment, shared materials, mesh helpers, flat range, ridge, foliage cards, trees, rocks, grass |
+| `scripts/mission_map.gd` | 1225 | **Mission valley builder** (host helper): height field, terrain, compound base, outposts, vegetation, grass, climb rig, range<->mission swap |
+| `scripts/targets.gd` | 428 | **Targets/player rig** (host helper): steel target plates, berm colliders, player body/camera/viewmodel assembly |
+| `scripts/sidearm.gd` | 238 | **Sidearm** (host helper): sidearm state, toggle/reload/fire, sidearm viewmodels |
+| `scripts/session.gd` | 294 | **Menu/loadout wiring** (host helper): settings apply, loadout selection, pause/start menu flow |
+| `scripts/modes.gd` | 249 | **Modes** (host helper): qualification course and overwatch mission flow |
+| `scripts/audio.gd` | 119 | **Audio** (host helper): player pools, footstep surfaces, one-shot helpers |
+| `scripts/viewmodel.gd` | 251 | **Rifle viewmodel** (host helper): animation, recoil impulses, bolt/scope motion, casings |
+| `scripts/combat.gd` | 384 | **Combat** (host helper): bullet impact handling, damage, mission alerts, enemy shots, target FX |
 
 Rule of thumb: physics stays in `ballistics.gd` / `wind.gd`, presentation in
 `bullet.gd` / `enemy.gd` / `hud.gd` / `reticle.gd` / `menu.gd`; `main.gd` is the
-only place that knows about all of them. `main.gd` is large because the world is
-built in code — add new world content as a `_build_*` / `_setup_*` helper, not
-by introducing a `.tscn`.
+only place that knows about all of them. Helper modules take a `host` reference
+to `main.gd` (the same pattern as `fx.gd` and `props.gd`) and call back through
+it, so `main.gd` keeps the public surface and the state. World content is built
+in code — add new world content as a `_build_*` / `_setup_*` helper in
+`world.gd` / `mission_map.gd`, not by introducing a `.tscn`.
 
 ## 2. Invariants — do not change without re-deriving the tables
 

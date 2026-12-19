@@ -236,7 +236,16 @@ fragmentation is physics-based (`scripts/fragments.gd`).
     export_presets.cfg        Web (preset.0) and Windows Desktop (preset.1) presets
     assets/audio/             shot/impact WAVs + real bolt/reload clips
     assets/guns/              CC0 GLB rifles for Badger, Bruin, Jackal, Trapper
-    scripts/main.gd           world, player, range, input, firing, slow-mo, reset
+    scripts/main.gd           state, input, firing, slow-mo, reset + thin host-bound wrappers
+    scripts/world.gd          range/valley construction: materials, meshes, range, foliage
+    scripts/mission_map.gd    mission terrain, base, outposts, vegetation, climb rig, map swap
+    scripts/targets.gd        steel target plates, berm colliders, player rig
+    scripts/sidearm.gd        sidearm state, actions, sidearm viewmodels
+    scripts/session.gd        menu wiring, settings/loadout apply, pause flow
+    scripts/modes.gd          qualification course + overwatch mission flow
+    scripts/audio.gd          audio players, footsteps, one-shot helpers
+    scripts/viewmodel.gd      rifle viewmodel animation, recoil, casings
+    scripts/combat.gd         bullet impacts, damage, mission alerts, enemy shots
     scripts/ballistics.gd     drag/gravity model + zero solver
     scripts/wind.gd           time + downrange dynamic wind model
     scripts/bullet.gd         simulated round + bullet mesh/trail + refraction vapor cone + ray-cast sub-steps
